@@ -33,6 +33,8 @@ try {
   await db.exec(transactionManagementMigration);
   const coreRealtimeMigration = await readFile(new URL('../supabase/migrations/0009_enable_core_realtime.sql', import.meta.url), 'utf8');
   await db.exec(coreRealtimeMigration);
+  const monthlyBudgetMigration = await readFile(new URL('../supabase/migrations/0010_monthly_budgets.sql', import.meta.url), 'utf8');
+  await db.exec(monthlyBudgetMigration);
   await db.exec(`insert into auth.users values ('${userA}'),('${userB}');`);
   await db.exec(`select set_config('request.jwt.claim.sub','${userA}',false); set role authenticated;
     insert into public.ledgers(owner_id,kind,name) values (auth.uid(),'personal','生活');`);
@@ -99,6 +101,26 @@ try {
   const recurring = (await db.query(`insert into public.recurring_expenses(ledger_id,name,amount,due_day)
     values ('${business}','场地固定费',100,31) returning id`)).rows[0].id;
   const expenseCategory=(await db.query(`insert into public.categories(ledger_id,name,flow) values ('${business}','经营成本','expense') returning id`)).rows[0].id;
+  const budgetBefore=(await db.query(`select count(*)::int as n from public.transactions where ledger_id='${business}' and type='expense'`)).rows[0].n;
+  const totalBudgetId=(await db.query(`insert into public.monthly_budgets(owner_id,ledger_id,month_start,category_id,limit_amount) values ('${userA}','${personalLedger}','2026-11-01',null,1500) returning id`)).rows[0].id;
+  const categoryBudgetId=(await db.query(`insert into public.monthly_budgets(owner_id,ledger_id,month_start,category_id,limit_amount) values ('${userA}','${business}','2026-11-01','${expenseCategory}',450) returning id`)).rows[0].id;
+  assert.ok(totalBudgetId && categoryBudgetId,'owner can keep separate total and category limits per ledger/month');
+  assert.equal((await db.query(`select count(*)::int as n from public.transactions where ledger_id='${business}' and type='expense'`)).rows[0].n,budgetBefore,'setting a budget does not create or change actual expenses');
+  let duplicateTotalBudgetRejected=false;
+  try { await db.exec(`insert into public.monthly_budgets(owner_id,ledger_id,month_start,category_id,limit_amount) values ('${userA}','${personalLedger}','2026-11-01',null,1600)`); }
+  catch { duplicateTotalBudgetRejected=true; }
+  assert.ok(duplicateTotalBudgetRejected,'only one total budget is allowed per ledger and month');
+  let invalidBudgetMonthRejected=false;
+  try { await db.exec(`insert into public.monthly_budgets(owner_id,ledger_id,month_start,category_id,limit_amount) values ('${userA}','${personalLedger}','2026-11-02',null,1600)`); }
+  catch { invalidBudgetMonthRejected=true; }
+  assert.ok(invalidBudgetMonthRejected,'budget period must start on the first calendar day');
+  let incomeCategoryBudgetRejected=false;
+  try { await db.exec(`insert into public.monthly_budgets(owner_id,ledger_id,month_start,category_id,limit_amount) values ('${userA}','${business}','2026-11-01','${category}',100)`); }
+  catch { incomeCategoryBudgetRejected=true; }
+  assert.ok(incomeCategoryBudgetRejected,'income categories cannot be used for spending budgets');
+  await db.exec(`reset role; select set_config('request.jwt.claim.sub','${userB}',false); set role authenticated;`);
+  assert.equal((await db.query(`select count(*)::int as n from public.monthly_budgets where id in ('${totalBudgetId}','${categoryBudgetId}')`)).rows[0].n,0,'another user cannot read monthly budgets');
+  await db.exec(`reset role; select set_config('request.jwt.claim.sub','${userA}',false); set role authenticated;`);
   const editableExpense='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
   await db.exec(`select public.create_transaction('${editableExpense}','${business}','expense','${account}',12,'2026-11-20','editable expense','${expenseCategory}')`);
   const originalTimestamp=(await db.query(`select occurred_on::text,occurred_at from public.transactions where id='${editableExpense}'`)).rows[0];
@@ -211,5 +233,5 @@ try {
   const restored=(await db.query(`select i.status,t.recurring_instance_id from public.recurring_expense_instances i join public.transactions t on t.id=i.transaction_id where i.id='${recoveryInstance}'`)).rows[0];
   assert.equal(restored.status,'confirmed','restored recurring instance returns to its confirmed state after transaction insertion');
   assert.equal(restored.recurring_instance_id,recoveryInstance,'restored transaction and instance preserve their reciprocal references');
-  console.log('PASS migrations 0001-0009/RLS; split ledgers; owner-isolated goals; optional daily target and core Realtime publication; Shanghai occurrence timestamps; transaction edit/delete with refund safeguards, accurate daily totals, and recurring reset; actual-received-date revenue; idempotent business flows; pending bill gates; cycle-safe restore.');
+  console.log('PASS migrations 0001-0010/RLS; split ledgers; owner-isolated goals and monthly budgets; optional daily target and core Realtime publication; Shanghai occurrence timestamps; transaction edit/delete with refund safeguards, accurate daily totals, and recurring reset; actual-received-date revenue; idempotent business flows; pending bill gates; cycle-safe restore.');
 } finally { await db.close(); }

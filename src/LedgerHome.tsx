@@ -10,6 +10,7 @@ import { buildPreviousTransactionDraft } from './transaction-copy.mjs';
 import { AccountBalances } from './AccountBalances';
 import { BusinessOrderStatistics } from './BusinessOrderStatistics';
 import { SavingsGoals } from './SavingsGoals';
+import { MonthlyBudgets } from './MonthlyBudgets';
 import { createRequestId } from './uuid.mjs';
 import { formatShanghaiTimestamp, shanghaiToday } from './shanghai-time.mjs';
 import { DEFAULT_CATEGORIES, missingDefaultCategories, visibleQuickEntryCategories } from './ledger-default-categories.mjs';
@@ -493,6 +494,7 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
         <CloudBackup session={session} />
       </section>}
       {active && activeTab === 'stats' && <>
+        <MonthlyBudgets ledgerId={active.id} ownerId={session.user.id} categories={categories}/>
         <TransactionCalendar ledgerId={active.id}/>
         <LedgerOverview ledgerId={active.id}/>
         {active.kind === 'business' && <><RevenueCalendar ledgerId={active.id}/><BusinessOrderStatistics ledgerId={active.id}/></>}

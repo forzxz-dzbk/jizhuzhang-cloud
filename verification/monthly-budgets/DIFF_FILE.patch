@@ -1,0 +1,591 @@
+diff --git a/package.json b/package.json
+index 8d61b0d..5c74d97 100644
+--- a/package.json
++++ b/package.json
+@@ -9,6 +9,7 @@
+     "db:apply-goal-migration": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/apply-hosted-0006.ps1",
+     "db:apply-realtime-goal": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/apply-hosted-0007.ps1",
+     "db:apply-transaction-management": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/apply-hosted-0008.ps1",
++    "db:apply-monthly-budgets": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/apply-hosted-0010.ps1",
+     "preview": "vite preview",
+     "smoke:prod": "node scripts/smoke-production.mjs",
+     "test": "node --test tests/*.test.mjs",
+diff --git a/scripts/apply-hosted-0010.mjs b/scripts/apply-hosted-0010.mjs
+new file mode 100644
+index 0000000..6df906c
+--- /dev/null
++++ b/scripts/apply-hosted-0010.mjs
+@@ -0,0 +1,78 @@
++import { readFile } from 'node:fs/promises';
++import { Client } from 'pg';
++
++const projectRef = 'eexsbypxhkfxqazwqgdq';
++const connectionString = process.env.JZZ_SUPABASE_POOLER_URL;
++const caCertificatePath = process.env.JZZ_SUPABASE_CA_CERT_PATH;
++if (!connectionString) {
++  console.error('未提供临时数据库连接。请通过配套 PowerShell 启动脚本运行。');
++  process.exit(2);
++}
++
++const url = new URL(connectionString);
++const username = decodeURIComponent(url.username);
++if (!['postgres:', 'postgresql:'].includes(url.protocol) ||
++    url.hostname !== 'aws-1-ap-southeast-1.pooler.supabase.com' ||
++    !username.includes(projectRef) || url.pathname !== '/postgres') {
++  console.error('目标校验失败：仅允许连接「记祝账」项目 Session Pooler；未连接任何数据库。');
++  process.exit(2);
++}
++
++const ssl = { rejectUnauthorized: true };
++if (caCertificatePath) ssl.ca = await readFile(caCertificatePath);
++const client = new Client({ connectionString, ssl });
++const migration = await readFile(new URL('../supabase/migrations/0010_monthly_budgets.sql', import.meta.url), 'utf8');
++
++async function inspect() {
++  const result = await client.query(`
++    select
++      to_regclass('public.monthly_budgets') is not null as table_exists,
++      (select count(*)::int from information_schema.columns where table_schema='public' and table_name='monthly_budgets'
++        and column_name = any(array['id','owner_id','ledger_id','month_start','category_id','limit_amount','created_at','updated_at'])) = 8 as has_columns,
++      exists(select 1 from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relname='monthly_budgets' and c.relrowsecurity) as rls_enabled,
++      exists(select 1 from pg_policies where schemaname='public' and tablename='monthly_budgets' and policyname='monthly_budgets_owner_all'
++        and cmd='ALL' and qual like '%auth.uid()%' and with_check like '%auth.uid()%') as owner_policy,
++      exists(select 1 from pg_indexes where schemaname='public' and tablename='monthly_budgets' and indexname='monthly_budgets_one_total_per_month') as total_unique_index,
++      exists(select 1 from pg_indexes where schemaname='public' and tablename='monthly_budgets' and indexname='monthly_budgets_one_category_per_month') as category_unique_index,
++      exists(select 1 from pg_trigger t join pg_class c on c.oid=t.tgrelid join pg_namespace n on n.oid=c.relnamespace
++        where n.nspname='public' and c.relname='monthly_budgets' and t.tgname='monthly_budgets_category_guard' and not t.tgisinternal) as category_guard,
++      case when to_regclass('public.monthly_budgets') is null then false else has_table_privilege('authenticated','public.monthly_budgets','SELECT') end as authenticated_select,
++      case when to_regclass('public.monthly_budgets') is null then false else has_table_privilege('authenticated','public.monthly_budgets','INSERT') end as authenticated_insert,
++      case when to_regclass('public.monthly_budgets') is null then false else has_table_privilege('authenticated','public.monthly_budgets','UPDATE') end as authenticated_update,
++      case when to_regclass('public.monthly_budgets') is null then false else has_table_privilege('authenticated','public.monthly_budgets','DELETE') end as authenticated_delete,
++      case when to_regclass('public.monthly_budgets') is null then false else has_table_privilege('anon','public.monthly_budgets','SELECT') end as anon_select,
++      case when to_regclass('public.monthly_budgets') is null then false else has_table_privilege('anon','public.monthly_budgets','INSERT') end as anon_insert,
++      case when to_regclass('public.monthly_budgets') is null then false else has_table_privilege('anon','public.monthly_budgets','UPDATE') end as anon_update,
++      case when to_regclass('public.monthly_budgets') is null then false else has_table_privilege('anon','public.monthly_budgets','DELETE') end as anon_delete,
++      (exists(select 1 from pg_publication where pubname='supabase_realtime') and
++        exists(select 1 from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename='monthly_budgets')) as realtime_enabled
++  `);
++  return result.rows[0];
++}
++
++const complete = state => state.table_exists && state.has_columns && state.rls_enabled && state.owner_policy &&
++  state.total_unique_index && state.category_unique_index && state.category_guard &&
++  state.authenticated_select && state.authenticated_insert && state.authenticated_update && state.authenticated_delete &&
++  !state.anon_select && !state.anon_insert && !state.anon_update && !state.anon_delete && state.realtime_enabled;
++
++try {
++  await client.connect();
++  console.log(`已连接目标项目 ${projectRef}（${url.hostname}）。只检查 schema/RLS/权限/publication 元数据，不读取账目数据。`);
++  let state = await inspect();
++  if (state.table_exists && !complete(state)) throw new Error('检测到不完整的 monthly_budgets 对象；为避免破坏既有结构，未自动重跑迁移。');
++  if (!state.table_exists) {
++    await client.query(migration);
++    state = await inspect();
++  }
++  if (!complete(state)) throw new Error('0010 执行后表结构、RLS、唯一约束、权限或 Realtime 核验失败。');
++  console.log('0010 成功：月度预算表、账本/所有者隔离、分类 guard、唯一月度限制、认证用户权限及 Realtime 均已核实；未读取账目。');
++} catch (error) {
++  const message = String(error.message ?? error).replace(connectionString, '[数据库连接已隐藏]');
++  console.error(`0010 未确认成功：${error.code ?? 'ERROR'} ${message}`);
++  if (error.code === 'SELF_SIGNED_CERT_IN_CHAIN' && !caCertificatePath) {
++    console.error('TLS 验证未通过。请配置受信任的 Supabase 根证书；不要关闭证书校验。');
++  }
++  process.exitCode = 1;
++} finally {
++  await client.end().catch(() => {});
++}
+diff --git a/scripts/apply-hosted-0010.ps1 b/scripts/apply-hosted-0010.ps1
+new file mode 100644
+index 0000000..b6f8f6b
+--- /dev/null
++++ b/scripts/apply-hosted-0010.ps1
+@@ -0,0 +1,41 @@
++$ErrorActionPreference = 'Stop'
++$projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
++$runner = Join-Path $PSScriptRoot 'apply-hosted-0010.mjs'
++$nodeCommand = Get-Command node.exe -ErrorAction SilentlyContinue
++if (-not $nodeCommand) { $nodeCommand = Get-Command node -ErrorAction SilentlyContinue }
++$nodePath = if ($nodeCommand) { $nodeCommand.Source } else { $null }
++if (-not $nodePath) {
++    $bundledNode = Join-Path $env:USERPROFILE '.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe'
++    if (Test-Path -LiteralPath $bundledNode) { $nodePath = $bundledNode }
++}
++if (-not $nodePath) { throw '未找到 Node.js；尚未读取数据库连接信息。' }
++$securePassword = Read-Host '请输入「记祝账」项目当前的 Database Password（输入不显示，不要发到聊天）' -AsSecureString
++$passwordPointer = [IntPtr]::Zero
++$plainPassword = $null
++try {
++    $passwordPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($securePassword)
++    $plainPassword = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($passwordPointer)
++    $encodedPassword = [Uri]::EscapeDataString($plainPassword)
++    $connectionString = 'postgresql://postgres.eexsbypxhkfxqazwqgdq:{0}@aws-1-ap-southeast-1.pooler.supabase.com:5432/postgres' -f $encodedPassword
++}
++finally {
++    if ($passwordPointer -ne [IntPtr]::Zero) { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($passwordPointer) }
++    $plainPassword = $null
++    $securePassword.Dispose()
++}
++$exitCode = 0
++try {
++    $env:JZZ_SUPABASE_POOLER_URL = $connectionString
++    $caCertificate = Join-Path $projectRoot 'supabase\server-ca.crt'
++    if (-not (Test-Path -LiteralPath $caCertificate)) { $caCertificate = Join-Path $projectRoot 'supabase\prod-ca-2021.crt' }
++    if (Test-Path -LiteralPath $caCertificate) { $env:JZZ_SUPABASE_CA_CERT_PATH = $caCertificate }
++    Push-Location $projectRoot
++    try { & $nodePath --use-system-ca $runner; $exitCode = $LASTEXITCODE }
++    finally {
++        Pop-Location
++        Remove-Item Env:JZZ_SUPABASE_POOLER_URL -ErrorAction SilentlyContinue
++        Remove-Item Env:JZZ_SUPABASE_CA_CERT_PATH -ErrorAction SilentlyContinue
++    }
++}
++finally { $connectionString = $null; $encodedPassword = $null }
++exit $exitCode
+diff --git a/src/LedgerHome.tsx b/src/LedgerHome.tsx
+index a64a155..d5d3334 100644
+--- a/src/LedgerHome.tsx
++++ b/src/LedgerHome.tsx
+@@ -10,6 +10,7 @@ import { buildPreviousTransactionDraft } from './transaction-copy.mjs';
+ import { AccountBalances } from './AccountBalances';
+ import { BusinessOrderStatistics } from './BusinessOrderStatistics';
+ import { SavingsGoals } from './SavingsGoals';
++import { MonthlyBudgets } from './MonthlyBudgets';
+ import { createRequestId } from './uuid.mjs';
+ import { formatShanghaiTimestamp, shanghaiToday } from './shanghai-time.mjs';
+ import { DEFAULT_CATEGORIES, missingDefaultCategories, visibleQuickEntryCategories } from './ledger-default-categories.mjs';
+@@ -493,6 +494,7 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
+         <CloudBackup session={session} />
+       </section>}
+       {active && activeTab === 'stats' && <>
++        <MonthlyBudgets ledgerId={active.id} ownerId={session.user.id} categories={categories}/>
+         <TransactionCalendar ledgerId={active.id}/>
+         <LedgerOverview ledgerId={active.id}/>
+         {active.kind === 'business' && <><RevenueCalendar ledgerId={active.id}/><BusinessOrderStatistics ledgerId={active.id}/></>}
+diff --git a/src/MonthlyBudgets.tsx b/src/MonthlyBudgets.tsx
+new file mode 100644
+index 0000000..2d83fe5
+--- /dev/null
++++ b/src/MonthlyBudgets.tsx
+@@ -0,0 +1,127 @@
++import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
++import { supabase } from './supabase';
++import { monthDateRange, summarizeBudgetUsage } from './monthly-budget.mjs';
++import { shanghaiCurrentMonth } from './shanghai-time.mjs';
++
++type Category = { id: string; name: string; flow: 'income' | 'expense' };
++type Budget = { id: string; ledger_id: string; month_start: string; category_id: string | null; limit_amount: number | string };
++type Expense = { id: string; amount: number | string; category_id: string | null };
++const PAGE_SIZE = 500;
++
++export function MonthlyBudgets({ ledgerId, ownerId, categories }: { ledgerId: string; ownerId: string; categories: Category[] }) {
++  const [month, setMonth] = useState(shanghaiCurrentMonth());
++  const [budgets, setBudgets] = useState<Budget[]>([]);
++  const [expenses, setExpenses] = useState<Expense[]>([]);
++  const [categoryId, setCategoryId] = useState('');
++  const [amountText, setAmountText] = useState('');
++  const [loading, setLoading] = useState(true);
++  const [busy, setBusy] = useState(false);
++  const [error, setError] = useState('');
++  const [notice, setNotice] = useState('');
++  const requestId = useRef(0);
++  const expenseCategories = useMemo(() => categories.filter(item => item.flow === 'expense'), [categories]);
++
++  const refresh = useCallback(async () => {
++    if (!supabase) { setError('云端配置缺失，预算未读取。'); setLoading(false); return; }
++    const id = ++requestId.current;
++    setLoading(true); setError('');
++    try {
++      const { from, toExclusive } = monthDateRange(month);
++      const budgetQuery = supabase.from('monthly_budgets')
++        .select('id,ledger_id,month_start,category_id,limit_amount')
++        .eq('ledger_id', ledgerId).eq('month_start', from).order('created_at');
++      const firstPageQuery = supabase.from('transactions')
++        .select('id,amount,category_id').eq('ledger_id', ledgerId).eq('type', 'expense')
++        .gte('occurred_on', from).lt('occurred_on', toExclusive)
++        .order('id').range(0, PAGE_SIZE - 1);
++      const [budgetResult, firstPage] = await Promise.all([budgetQuery, firstPageQuery]);
++      if (budgetResult.error) throw new Error(`月度预算读取失败：${budgetResult.error.message}`);
++      if (firstPage.error) throw new Error(`实际支出读取失败：${firstPage.error.message}`);
++      const actualExpenses = [...(firstPage.data ?? [])] as Expense[];
++      let afterId = actualExpenses.length === PAGE_SIZE ? actualExpenses.at(-1)!.id : '';
++      while (afterId) {
++        const { data, error: pageError } = await supabase.from('transactions')
++          .select('id,amount,category_id').eq('ledger_id', ledgerId).eq('type', 'expense')
++          .gte('occurred_on', from).lt('occurred_on', toExclusive)
++          .gt('id', afterId).order('id').range(0, PAGE_SIZE - 1);
++        if (pageError) throw new Error(`实际支出读取失败：${pageError.message}`);
++        const page = (data ?? []) as Expense[];
++        actualExpenses.push(...page);
++        afterId = page.length === PAGE_SIZE ? page.at(-1)!.id : '';
++      }
++      if (id !== requestId.current) return;
++      setBudgets((budgetResult.data ?? []) as Budget[]);
++      setExpenses(actualExpenses);
++    } catch (cause) {
++      if (id === requestId.current) {
++        setBudgets([]); setExpenses([]);
++        setError(cause instanceof Error ? cause.message : '月度预算读取失败，请检查网络后重试。');
++      }
++    } finally { if (id === requestId.current) setLoading(false); }
++  }, [ledgerId, month]);
++
++  useEffect(() => {
++    void refresh();
++    const client = supabase;
++    if (!client) return;
++    const channel = client.channel(`monthly-budgets-${ledgerId}`)
++      .on('postgres_changes', { event: '*', schema: 'public', table: 'monthly_budgets', filter: `ledger_id=eq.${ledgerId}` }, () => void refresh())
++      .on('postgres_changes', { event: '*', schema: 'public', table: 'transactions', filter: `ledger_id=eq.${ledgerId}` }, () => void refresh())
++      .subscribe();
++    return () => { requestId.current++; void client.removeChannel(channel); };
++  }, [ledgerId, refresh]);
++
++  const usage = useMemo(() => summarizeBudgetUsage(budgets, expenses), [budgets, expenses]);
++  const totalSpentCents = useMemo(() => expenses.reduce((sum, row) => sum + Math.round(Number(row.amount) * 100), 0), [expenses]);
++
++  async function saveBudget(event: FormEvent<HTMLFormElement>) {
++    event.preventDefault();
++    if (!supabase) return;
++    const amount = Number(amountText.trim());
++    if (!amountText.trim() || !Number.isFinite(amount) || amount <= 0 || amount >= 1_000_000_000_000 || Math.abs(amount * 100 - Math.round(amount * 100)) > 1e-7) {
++      setError('预算金额必须大于 0，且最多两位小数。'); return;
++    }
++    const selectedCategoryId = categoryId || null;
++    const existing = budgets.find(row => row.category_id === selectedCategoryId);
++    setBusy(true); setError(''); setNotice('');
++    const result = existing
++      ? await supabase.from('monthly_budgets').update({ limit_amount: amount }).eq('id', existing.id).eq('ledger_id', ledgerId)
++      : await supabase.from('monthly_budgets').insert({ owner_id: ownerId, ledger_id: ledgerId, month_start: `${month}-01`, category_id: selectedCategoryId, limit_amount: amount });
++    if (result.error) setError(`预算保存失败，未确认写入：${result.error.message}`);
++    else { setAmountText(''); setNotice('月度预算已保存到云端；预算不会改变实际收支。'); await refresh(); }
++    setBusy(false);
++  }
++
++  async function deleteBudget(budget: Budget) {
++    if (!supabase) return;
++    setBusy(true); setError(''); setNotice('');
++    const { error: deleteError } = await supabase.from('monthly_budgets').delete().eq('id', budget.id).eq('ledger_id', ledgerId);
++    if (deleteError) setError(`预算删除失败：${deleteError.message}`);
++    else { setNotice('预算已删除；历史流水和统计未改变。'); await refresh(); }
++    setBusy(false);
++  }
++
++  return <section className="panel monthly-budgets" aria-labelledby="monthly-budgets-title">
++    <div className="section-heading"><div><h2 id="monthly-budgets-title">月度预算</h2><small>预算是计划上限，不计入实际收入或支出。</small></div><label className="budget-month-label">月份<input aria-label="预算月份" type="month" value={month} onChange={event => setMonth(event.target.value)}/></label></div>
++    <p className="budget-actual-summary">本月真实支出：¥{(totalSpentCents / 100).toFixed(2)} · 仅统计已保存支出流水；转账、收入及未确认固定支出不计入。</p>
++    <form className="budget-form" onSubmit={event => void saveBudget(event)}>
++      <label>预算范围<select aria-label="预算范围" value={categoryId} onChange={event => setCategoryId(event.target.value)}><option value="">整月总支出</option>{expenseCategories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label>
++      <label>预算上限（CNY）<input aria-label="预算上限" type="number" min="0.01" max="999999999999.99" step="0.01" inputMode="decimal" required value={amountText} onChange={event => setAmountText(event.target.value)} placeholder="例如 3000.00"/></label>
++      <button disabled={busy || loading || expenseCategories.length === 0}>保存预算</button>
++    </form>
++    {expenseCategories.length === 0 && <p className="empty">当前账本暂无可用支出分类，预算仍不会生成虚假支出。</p>}
++    {loading && <p role="status">正在读取云端预算与本月实际支出…</p>}
++    {!loading && !error && budgets.length === 0 && <p className="empty">本月尚未设置预算；实际支出 ¥{(totalSpentCents / 100).toFixed(2)} 仍按真实流水展示。</p>}
++    {!loading && usage.map(row => {
++      const categoryName = row.category_id === null ? '整月总支出' : expenseCategories.find(item => item.id === row.category_id)?.name ?? '已归档分类';
++      const progress = Math.min(100, Math.max(0, row.percent));
++      return <article className="monthly-budget-row" key={row.id}>
++        <div className="monthly-budget-heading"><strong>{categoryName}</strong><span>已用 ¥{(row.spentCents / 100).toFixed(2)} / ¥{(row.limitCents / 100).toFixed(2)}</span></div>
++        <div className={`budget-progress ${row.remainingCents < 0 ? 'over-budget' : ''}`} role="progressbar" aria-label={`${categoryName}预算使用进度`} aria-valuemin={0} aria-valuemax={Math.max(100, row.percent)} aria-valuenow={row.percent}><span style={{ width: `${progress}%` }}/></div>
++        <div className="monthly-budget-actions"><small className={row.remainingCents < 0 ? 'budget-over-label' : ''}>{row.remainingCents < 0 ? `超出 ¥${(-row.remainingCents / 100).toFixed(2)}` : `剩余 ¥${(row.remainingCents / 100).toFixed(2)}`}</small><button type="button" className="secondary" disabled={busy} onClick={() => { setCategoryId(row.category_id ?? ''); setAmountText((row.limitCents / 100).toFixed(2)); setError(''); }}>修改</button><button type="button" className="secondary delete-transaction" disabled={busy} onClick={() => void deleteBudget(row)}>删除预算</button></div>
++      </article>;
++    })}
++    {error && <p className="error" role="alert">{error}</p>}{notice && <p className="notice" role="status">{notice}</p>}
++    <button type="button" className="secondary" disabled={busy || loading} onClick={() => void refresh()}>刷新预算</button>
++  </section>;
++}
+diff --git a/src/monthly-budget.d.mts b/src/monthly-budget.d.mts
+new file mode 100644
+index 0000000..2613f3a
+--- /dev/null
++++ b/src/monthly-budget.d.mts
+@@ -0,0 +1,4 @@
++export type BudgetRecord = { id: string; category_id: string | null; limit_amount: number | string };
++export type ExpenseRecord = { category_id: string | null; amount: number | string };
++export function monthDateRange(month: string): { from: string; toExclusive: string };
++export function summarizeBudgetUsage<T extends BudgetRecord>(budgets: T[], expenses: ExpenseRecord[]): Array<T & { limitCents: number; spentCents: number; remainingCents: number; percent: number }>;
+diff --git a/src/monthly-budget.mjs b/src/monthly-budget.mjs
+new file mode 100644
+index 0000000..a3d0ccf
+--- /dev/null
++++ b/src/monthly-budget.mjs
+@@ -0,0 +1,35 @@
++function cents(value) {
++  const number = Number(value);
++  if (!Number.isFinite(number) || number < 0 || number >= 1_000_000_000_000) throw new Error('金额无效。');
++  const scaled = number * 100;
++  if (Math.abs(scaled - Math.round(scaled)) > 1e-7) throw new Error('金额最多保留两位小数。');
++  return Math.round(scaled);
++}
++
++export function monthDateRange(month) {
++  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new Error('请选择有效月份。');
++  const [year, monthNumber] = month.split('-').map(Number);
++  const nextMonth = new Date(Date.UTC(year, monthNumber, 1));
++  return { from: `${month}-01`, toExclusive: nextMonth.toISOString().slice(0, 10) };
++}
++
++export function summarizeBudgetUsage(budgets, expenses) {
++  const rows = expenses.map(row => ({
++    categoryId: row.category_id,
++    cents: Math.round(Number(row.amount) * 100),
++  }));
++  const totalSpent = rows.reduce((sum, row) => sum + row.cents, 0);
++  return budgets.map(budget => {
++    const limitCents = cents(budget.limit_amount);
++    const spentCents = budget.category_id === null
++      ? totalSpent
++      : rows.reduce((sum, row) => sum + (row.categoryId === budget.category_id ? row.cents : 0), 0);
++    return {
++      ...budget,
++      limitCents,
++      spentCents,
++      remainingCents: limitCents - spentCents,
++      percent: Math.floor(spentCents / limitCents * 100),
++    };
++  });
++}
+diff --git a/src/style.css b/src/style.css
+index 3f73690..4539562 100644
+--- a/src/style.css
++++ b/src/style.css
+@@ -90,6 +90,20 @@
+ .filter-clear{min-height:40px;padding:8px 12px}
+ .copy-previous-button{min-height:40px;padding:8px 12px;margin:0 0 8px}
+ .copy-previous-message{margin:4px 0 10px;padding:8px 10px;border-radius:10px;background:#eaf5f2;color:#35645d;font-size:13px}
++.budget-month-label{display:grid;gap:4px;margin:0;min-width:min(180px,48vw);font-size:12px;color:#64737a}
++.budget-month-label input{min-width:0;padding:8px;font-size:14px}
++.budget-actual-summary{margin:12px 0;padding:10px 12px;border-radius:12px;background:#f4f8f7;font-size:14px}
++.budget-form{display:grid;grid-template-columns:minmax(140px,1fr) minmax(150px,1fr) auto;align-items:end;gap:10px;margin:12px 0}
++.budget-form label{min-width:0;margin:0;font-size:13px}
++.budget-form input,.budget-form select{width:100%;min-width:0}
++.monthly-budget-row{padding:12px 0;border-top:1px solid #edf0f1}
++.monthly-budget-heading,.monthly-budget-actions{display:flex;align-items:center;justify-content:space-between;gap:10px}
++.monthly-budget-heading span,.monthly-budget-actions small{color:#637178;font-size:13px}
++.budget-progress{height:9px;margin:10px 0 8px;border-radius:999px;background:#e8edeb;overflow:hidden}
++.budget-progress span{display:block;height:100%;border-radius:999px;background:#29927f;transition:width .2s}
++.budget-progress.over-budget span{background:#df6466}.budget-over-label{color:#a4363e!important}
++.monthly-budget-actions button{min-height:36px;padding:6px 10px;font-size:12px}
++@media(max-width:520px){.budget-month-label input,.budget-form input,.budget-form select{font-size:16px}.budget-form{grid-template-columns:1fr}.budget-form button{width:100%}.monthly-budget-heading{align-items:flex-start;flex-direction:column;gap:4px}.monthly-budget-actions{justify-content:flex-end;flex-wrap:wrap}.monthly-budget-actions small{margin-right:auto}}
+ 
+ /* iPhone quick-entry: keep the close/type controls fixed above the only
+    scrolling region, and prevent Safari's <16px input auto-zoom. */
+diff --git a/supabase/migrations/0010_monthly_budgets.sql b/supabase/migrations/0010_monthly_budgets.sql
+new file mode 100644
+index 0000000..50e0ad6
+--- /dev/null
++++ b/supabase/migrations/0010_monthly_budgets.sql
+@@ -0,0 +1,63 @@
++-- Cloud monthly budgets are planning limits only; they never create or alter transactions.
++-- Every record is scoped to one owner, one ledger, one calendar month, and optionally one expense category.
++begin;
++
++create table public.monthly_budgets (
++  id uuid primary key default gen_random_uuid(),
++  owner_id uuid not null references auth.users(id) on delete cascade,
++  ledger_id uuid not null,
++  month_start date not null check (extract(day from month_start) = 1),
++  category_id uuid,
++  limit_amount numeric(14,2) not null check (limit_amount > 0),
++  created_at timestamptz not null default now(),
++  updated_at timestamptz not null default now(),
++  foreign key (ledger_id, owner_id) references public.ledgers(id, owner_id) on delete cascade,
++  foreign key (category_id, ledger_id) references public.categories(id, ledger_id) on delete cascade
++);
++
++create unique index monthly_budgets_one_total_per_month
++  on public.monthly_budgets(ledger_id, month_start) where category_id is null;
++create unique index monthly_budgets_one_category_per_month
++  on public.monthly_budgets(ledger_id, month_start, category_id) where category_id is not null;
++create index monthly_budgets_by_owner_month
++  on public.monthly_budgets(owner_id, month_start desc, ledger_id);
++
++create function public.validate_monthly_budget_category()
++returns trigger language plpgsql set search_path = '' as $$
++begin
++  if new.category_id is not null and not exists (
++    select 1 from public.categories c
++    where c.id = new.category_id and c.ledger_id = new.ledger_id and c.flow = 'expense'
++  ) then
++    raise exception 'monthly budget category must be an expense category in the same ledger' using errcode = '23514';
++  end if;
++  new.updated_at = now();
++  return new;
++end;
++$$;
++
++create trigger monthly_budgets_category_guard
++before insert or update on public.monthly_budgets
++for each row execute function public.validate_monthly_budget_category();
++
++alter table public.monthly_budgets enable row level security;
++create policy monthly_budgets_owner_all on public.monthly_budgets for all
++  using (owner_id = (select auth.uid()))
++  with check (owner_id = (select auth.uid()));
++revoke all on public.monthly_budgets from anon, public;
++grant select, insert, update, delete on public.monthly_budgets to authenticated;
++
++do $$
++begin
++  if to_regclass('pg_catalog.pg_publication') is not null
++     and exists (select 1 from pg_catalog.pg_publication where pubname = 'supabase_realtime')
++     and not exists (
++       select 1 from pg_catalog.pg_publication_tables
++       where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'monthly_budgets'
++     ) then
++    execute 'alter publication supabase_realtime add table public.monthly_budgets';
++  end if;
++end;
++$$;
++
++commit;
+diff --git a/tests/hosted-migration-runner.test.mjs b/tests/hosted-migration-runner.test.mjs
+index 7ec472f..28be505 100644
+--- a/tests/hosted-migration-runner.test.mjs
++++ b/tests/hosted-migration-runner.test.mjs
+@@ -12,6 +12,8 @@ const realtimeGoalRunner = await readFile(new URL('../scripts/apply-hosted-0007.
+ const realtimeGoalLauncher = await readFile(new URL('../scripts/apply-hosted-0007.ps1', import.meta.url), 'utf8');
+ const transactionRunner = await readFile(new URL('../scripts/apply-hosted-0008.mjs', import.meta.url), 'utf8');
+ const transactionLauncher = await readFile(new URL('../scripts/apply-hosted-0008.ps1', import.meta.url), 'utf8');
++const monthlyBudgetRunner = await readFile(new URL('../scripts/apply-hosted-0010.mjs', import.meta.url), 'utf8');
++const monthlyBudgetLauncher = await readFile(new URL('../scripts/apply-hosted-0010.ps1', import.meta.url), 'utf8');
+ const packageJson = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+ 
+ test('hosted 0003 runner is pinned to the intended project, pooler and one migration', () => {
+@@ -119,3 +121,23 @@ test('hosted 0008 transaction migration is project-pinned and verifies RLS-bound
+   assert.match(transactionLauncher, /Read-Host .* -AsSecureString/);
+   assert.match(transactionLauncher, /Remove-Item Env:JZZ_SUPABASE_POOLER_URL/);
+ });
++
++test('hosted 0010 applies only additive monthly-budget schema and verifies RLS, grants, and realtime', () => {
++  assert.match(packageJson.scripts['db:apply-monthly-budgets'], /apply-hosted-0010\.ps1/);
++  assert.match(monthlyBudgetRunner, /eexsbypxhkfxqazwqgdq/);
++  assert.match(monthlyBudgetRunner, /aws-1-ap-southeast-1\.pooler\.supabase\.com/);
++  assert.match(monthlyBudgetRunner, /0010_monthly_budgets\.sql/);
++  assert.match(monthlyBudgetRunner, /monthly_budgets_owner_all/);
++  assert.match(monthlyBudgetRunner, /authenticated_insert/);
++  assert.match(monthlyBudgetRunner, /anon_delete/);
++  assert.match(monthlyBudgetRunner, /monthly_budgets_one_total_per_month/);
++  assert.match(monthlyBudgetRunner, /monthly_budgets_one_category_per_month/);
++  assert.match(monthlyBudgetRunner, /realtime_enabled/);
++  assert.match(monthlyBudgetRunner, /rejectUnauthorized: true/);
++  assert.match(monthlyBudgetRunner, /to_regclass\('public\.monthly_budgets'\)/);
++  assert.match(monthlyBudgetRunner, /does not read|does not query|未读取账目/);
++  assert.match(monthlyBudgetLauncher, /apply-hosted-0010\.mjs/);
++  assert.match(monthlyBudgetLauncher, /Read-Host .* -AsSecureString/);
++  assert.match(monthlyBudgetLauncher, /Remove-Item Env:JZZ_SUPABASE_POOLER_URL/);
++  assert.doesNotMatch(monthlyBudgetRunner, /select \* from public\.(transactions|business_orders|accounts)/);
++});
+diff --git a/tests/migration.local.mjs b/tests/migration.local.mjs
+index 3b605bf..1bd0569 100644
+--- a/tests/migration.local.mjs
++++ b/tests/migration.local.mjs
+@@ -33,6 +33,8 @@ try {
+   await db.exec(transactionManagementMigration);
+   const coreRealtimeMigration = await readFile(new URL('../supabase/migrations/0009_enable_core_realtime.sql', import.meta.url), 'utf8');
+   await db.exec(coreRealtimeMigration);
++  const monthlyBudgetMigration = await readFile(new URL('../supabase/migrations/0010_monthly_budgets.sql', import.meta.url), 'utf8');
++  await db.exec(monthlyBudgetMigration);
+   await db.exec(`insert into auth.users values ('${userA}'),('${userB}');`);
+   await db.exec(`select set_config('request.jwt.claim.sub','${userA}',false); set role authenticated;
+     insert into public.ledgers(owner_id,kind,name) values (auth.uid(),'personal','生活');`);
+@@ -99,6 +101,26 @@ try {
+   const recurring = (await db.query(`insert into public.recurring_expenses(ledger_id,name,amount,due_day)
+     values ('${business}','场地固定费',100,31) returning id`)).rows[0].id;
+   const expenseCategory=(await db.query(`insert into public.categories(ledger_id,name,flow) values ('${business}','经营成本','expense') returning id`)).rows[0].id;
++  const budgetBefore=(await db.query(`select count(*)::int as n from public.transactions where ledger_id='${business}' and type='expense'`)).rows[0].n;
++  const totalBudgetId=(await db.query(`insert into public.monthly_budgets(owner_id,ledger_id,month_start,category_id,limit_amount) values ('${userA}','${personalLedger}','2026-11-01',null,1500) returning id`)).rows[0].id;
++  const categoryBudgetId=(await db.query(`insert into public.monthly_budgets(owner_id,ledger_id,month_start,category_id,limit_amount) values ('${userA}','${business}','2026-11-01','${expenseCategory}',450) returning id`)).rows[0].id;
++  assert.ok(totalBudgetId && categoryBudgetId,'owner can keep separate total and category limits per ledger/month');
++  assert.equal((await db.query(`select count(*)::int as n from public.transactions where ledger_id='${business}' and type='expense'`)).rows[0].n,budgetBefore,'setting a budget does not create or change actual expenses');
++  let duplicateTotalBudgetRejected=false;
++  try { await db.exec(`insert into public.monthly_budgets(owner_id,ledger_id,month_start,category_id,limit_amount) values ('${userA}','${personalLedger}','2026-11-01',null,1600)`); }
++  catch { duplicateTotalBudgetRejected=true; }
++  assert.ok(duplicateTotalBudgetRejected,'only one total budget is allowed per ledger and month');
++  let invalidBudgetMonthRejected=false;
++  try { await db.exec(`insert into public.monthly_budgets(owner_id,ledger_id,month_start,category_id,limit_amount) values ('${userA}','${personalLedger}','2026-11-02',null,1600)`); }
++  catch { invalidBudgetMonthRejected=true; }
++  assert.ok(invalidBudgetMonthRejected,'budget period must start on the first calendar day');
++  let incomeCategoryBudgetRejected=false;
++  try { await db.exec(`insert into public.monthly_budgets(owner_id,ledger_id,month_start,category_id,limit_amount) values ('${userA}','${business}','2026-11-01','${category}',100)`); }
++  catch { incomeCategoryBudgetRejected=true; }
++  assert.ok(incomeCategoryBudgetRejected,'income categories cannot be used for spending budgets');
++  await db.exec(`reset role; select set_config('request.jwt.claim.sub','${userB}',false); set role authenticated;`);
++  assert.equal((await db.query(`select count(*)::int as n from public.monthly_budgets where id in ('${totalBudgetId}','${categoryBudgetId}')`)).rows[0].n,0,'another user cannot read monthly budgets');
++  await db.exec(`reset role; select set_config('request.jwt.claim.sub','${userA}',false); set role authenticated;`);
+   const editableExpense='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+   await db.exec(`select public.create_transaction('${editableExpense}','${business}','expense','${account}',12,'2026-11-20','editable expense','${expenseCategory}')`);
+   const originalTimestamp=(await db.query(`select occurred_on::text,occurred_at from public.transactions where id='${editableExpense}'`)).rows[0];
+@@ -211,5 +233,5 @@ try {
+   const restored=(await db.query(`select i.status,t.recurring_instance_id from public.recurring_expense_instances i join public.transactions t on t.id=i.transaction_id where i.id='${recoveryInstance}'`)).rows[0];
+   assert.equal(restored.status,'confirmed','restored recurring instance returns to its confirmed state after transaction insertion');
+   assert.equal(restored.recurring_instance_id,recoveryInstance,'restored transaction and instance preserve their reciprocal references');
+-  console.log('PASS migrations 0001-0009/RLS; split ledgers; owner-isolated goals; optional daily target and core Realtime publication; Shanghai occurrence timestamps; transaction edit/delete with refund safeguards, accurate daily totals, and recurring reset; actual-received-date revenue; idempotent business flows; pending bill gates; cycle-safe restore.');
++  console.log('PASS migrations 0001-0010/RLS; split ledgers; owner-isolated goals and monthly budgets; optional daily target and core Realtime publication; Shanghai occurrence timestamps; transaction edit/delete with refund safeguards, accurate daily totals, and recurring reset; actual-received-date revenue; idempotent business flows; pending bill gates; cycle-safe restore.');
+ } finally { await db.close(); }
+diff --git a/tests/monthly-budget.test.mjs b/tests/monthly-budget.test.mjs
+new file mode 100644
+index 0000000..f699225
+--- /dev/null
++++ b/tests/monthly-budget.test.mjs
+@@ -0,0 +1,43 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { readFile } from 'node:fs/promises';
++import { monthDateRange, summarizeBudgetUsage } from '../src/monthly-budget.mjs';
++
++test('monthly budget date range handles leap February and year rollover in calendar dates', () => {
++  assert.deepEqual(monthDateRange('2024-02'), { from: '2024-02-01', toExclusive: '2024-03-01' });
++  assert.deepEqual(monthDateRange('2026-12'), { from: '2026-12-01', toExclusive: '2027-01-01' });
++  assert.throws(() => monthDateRange('2026-13'), /有效月份/);
++  assert.throws(() => monthDateRange('2026-2'), /有效月份/);
++});
++
++test('budget usage calculates total and category expenses in integer cents, including overspend', () => {
++  const budgets = [
++    { id: 'total', category_id: null, limit_amount: '100.00' },
++    { id: 'food', category_id: 'food-id', limit_amount: 20 },
++    { id: 'transport', category_id: 'transport-id', limit_amount: 50 },
++  ];
++  const expenses = [
++    { category_id: 'food-id', amount: '12.34' },
++    { category_id: 'food-id', amount: 7.66 },
++    { category_id: 'transport-id', amount: 53.01 },
++  ];
++  const rows = summarizeBudgetUsage(budgets, expenses);
++  assert.deepEqual(rows.map(({ spentCents, remainingCents, percent }) => ({ spentCents, remainingCents, percent })), [
++    { spentCents: 7301, remainingCents: 2699, percent: 73 },
++    { spentCents: 2000, remainingCents: 0, percent: 100 },
++    { spentCents: 5301, remainingCents: -301, percent: 106 },
++  ]);
++});
++
++test('monthly budget UI reads actual expense rows only and never mutates transactions', async () => {
++  const component = await readFile(new URL('../src/MonthlyBudgets.tsx', import.meta.url), 'utf8');
++  assert.match(component, /\.eq\('ledger_id', ledgerId\)\.eq\('type', 'expense'\)/);
++  assert.match(component, /\.gte\('occurred_on', from\)\.lt\('occurred_on', toExclusive\)/);
++  assert.match(component, /\.gt\('id', afterId\)\.order\('id'\)\.range\(0, PAGE_SIZE - 1\)/);
++  assert.match(component, /\.from\('monthly_budgets'\)\.insert/);
++  assert.match(component, /\.from\('monthly_budgets'\)\.update/);
++  assert.match(component, /\.from\('monthly_budgets'\)\.delete/);
++  assert.doesNotMatch(component, /\.from\('transactions'\)\s*\.(insert|update|delete|upsert)/);
++  assert.match(component, /\.on\('postgres_changes'.*table: 'monthly_budgets'/);
++  assert.match(component, /\.on\('postgres_changes'.*table: 'transactions'/);
++});
+diff --git a/tests/schema-contract.test.mjs b/tests/schema-contract.test.mjs
+index fd13802..26b4ac3 100644
+--- a/tests/schema-contract.test.mjs
++++ b/tests/schema-contract.test.mjs
+@@ -6,6 +6,7 @@ const revenueDateMigration = readFileSync(new URL('../supabase/migrations/0003_d
+ const savingsGoalMigration = readFileSync(new URL('../supabase/migrations/0004_savings_goals.sql', import.meta.url), 'utf8').toLowerCase();
+ const optionalRevenueGoalMigration = readFileSync(new URL('../supabase/migrations/0006_optional_custom_daily_revenue_goal.sql', import.meta.url), 'utf8').toLowerCase();
+ const coreRealtimeMigration = readFileSync(new URL('../supabase/migrations/0009_enable_core_realtime.sql', import.meta.url), 'utf8').toLowerCase();
++const monthlyBudgetMigration = readFileSync(new URL('../supabase/migrations/0010_monthly_budgets.sql', import.meta.url), 'utf8').toLowerCase();
+ test('separate personal and business ledgers', () => { assert.ok(sql.includes("kind in ('personal','business')")); assert.ok(sql.includes('unique (owner_id, kind)')); });
+ test('owner RLS exists on all data tables', () => { for (const t of ['ledgers','accounts','categories','business_orders','recurring_expenses','recurring_expense_instances','transactions']) assert.ok(sql.includes(`alter table public.${t} enable row level security`), t); assert.ok(sql.includes('auth.uid()')); });
+ test('exclude transfers and gate recurring expenses on confirmation', () => { assert.ok(sql.includes("where type <> 'transfer'")); assert.ok(sql.includes("i.status = 'confirmed'")); assert.ok(sql.includes("status = 'pending' and transaction_id is null")); });
+@@ -13,3 +14,4 @@ test('core owner-scoped data tables are registered for idempotent Supabase realt
+ test('daily ¥500 target uses actual receipt date, refund occurrence date, and isolated additive migration', () => { assert.ok(revenueDateMigration.includes('drop view public.business_daily_revenue')); assert.ok(revenueDateMigration.includes('t.occurred_on as revenue_date')); assert.ok(revenueDateMigration.includes("where t.type = 'income'")); assert.ok(revenueDateMigration.includes('occurred_on as revenue_date')); assert.ok(revenueDateMigration.includes("where type = 'refund'")); assert.ok(revenueDateMigration.includes('sum(delta) >= 500')); assert.ok(revenueDateMigration.includes('security_invoker = true')); assert.ok(!revenueDateMigration.includes('o.order_date as revenue_date')); });
+ test('daily revenue goal is optional, configurable per business ledger, owner-isolated, and cannot rewrite past dates', () => { assert.ok(optionalRevenueGoalMigration.includes('create table if not exists public.business_daily_goal_settings')); assert.ok(optionalRevenueGoalMigration.includes('effective_on date not null')); assert.ok(optionalRevenueGoalMigration.includes('target_amount numeric')); assert.ok(optionalRevenueGoalMigration.includes('alter table public.business_daily_goal_settings enable row level security')); assert.ok(optionalRevenueGoalMigration.includes('business_daily_goal_settings_owner_all')); assert.ok(optionalRevenueGoalMigration.includes('effective_on < v_today')); assert.ok(optionalRevenueGoalMigration.includes('setting.effective_on <= totals.revenue_date')); assert.ok(optionalRevenueGoalMigration.includes('goal_enabled')); assert.ok(!optionalRevenueGoalMigration.includes('sum(delta) >= 500')); });
+ test('savings goals are owner-isolated, personal-only, linked to a same-ledger account, and archived without touching actual transactions', () => { assert.ok(savingsGoalMigration.includes('create table public.savings_goals')); assert.ok(savingsGoalMigration.includes('foreign key (account_id, ledger_id) references public.accounts(id, ledger_id)')); assert.ok(savingsGoalMigration.includes("where l.id = new.ledger_id and l.kind = 'personal'")); assert.ok(savingsGoalMigration.includes('alter table public.savings_goals enable row level security')); assert.ok(savingsGoalMigration.includes('savings_goals_owner_all')); assert.ok(savingsGoalMigration.includes('savings_goals_one_active_per_account')); assert.ok(!savingsGoalMigration.includes('insert into public.transactions')); });
++test('monthly budgets are owner/ledger scoped planning limits with realtime and expense-only categories', () => { assert.ok(monthlyBudgetMigration.includes('create table public.monthly_budgets')); assert.ok(monthlyBudgetMigration.includes('foreign key (ledger_id, owner_id) references public.ledgers(id, owner_id)')); assert.ok(monthlyBudgetMigration.includes('extract(day from month_start) = 1')); assert.ok(monthlyBudgetMigration.includes('alter table public.monthly_budgets enable row level security')); assert.ok(monthlyBudgetMigration.includes('monthly_budgets_owner_all')); assert.ok(monthlyBudgetMigration.includes("c.flow = 'expense'")); assert.ok(monthlyBudgetMigration.includes("tablename = 'monthly_budgets'")); assert.ok(monthlyBudgetMigration.includes('alter publication supabase_realtime add table public.monthly_budgets')); assert.ok(!monthlyBudgetMigration.includes('insert into public.transactions')); });

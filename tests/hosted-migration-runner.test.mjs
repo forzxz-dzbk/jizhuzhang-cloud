@@ -12,6 +12,8 @@ const realtimeGoalRunner = await readFile(new URL('../scripts/apply-hosted-0007.
 const realtimeGoalLauncher = await readFile(new URL('../scripts/apply-hosted-0007.ps1', import.meta.url), 'utf8');
 const transactionRunner = await readFile(new URL('../scripts/apply-hosted-0008.mjs', import.meta.url), 'utf8');
 const transactionLauncher = await readFile(new URL('../scripts/apply-hosted-0008.ps1', import.meta.url), 'utf8');
+const monthlyBudgetRunner = await readFile(new URL('../scripts/apply-hosted-0010.mjs', import.meta.url), 'utf8');
+const monthlyBudgetLauncher = await readFile(new URL('../scripts/apply-hosted-0010.ps1', import.meta.url), 'utf8');
 const packageJson = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
 
 test('hosted 0003 runner is pinned to the intended project, pooler and one migration', () => {
@@ -118,4 +120,24 @@ test('hosted 0008 transaction migration is project-pinned and verifies RLS-bound
   assert.match(transactionLauncher, /apply-hosted-0008\.mjs/);
   assert.match(transactionLauncher, /Read-Host .* -AsSecureString/);
   assert.match(transactionLauncher, /Remove-Item Env:JZZ_SUPABASE_POOLER_URL/);
+});
+
+test('hosted 0010 applies only additive monthly-budget schema and verifies RLS, grants, and realtime', () => {
+  assert.match(packageJson.scripts['db:apply-monthly-budgets'], /apply-hosted-0010\.ps1/);
+  assert.match(monthlyBudgetRunner, /eexsbypxhkfxqazwqgdq/);
+  assert.match(monthlyBudgetRunner, /aws-1-ap-southeast-1\.pooler\.supabase\.com/);
+  assert.match(monthlyBudgetRunner, /0010_monthly_budgets\.sql/);
+  assert.match(monthlyBudgetRunner, /monthly_budgets_owner_all/);
+  assert.match(monthlyBudgetRunner, /authenticated_insert/);
+  assert.match(monthlyBudgetRunner, /anon_delete/);
+  assert.match(monthlyBudgetRunner, /monthly_budgets_one_total_per_month/);
+  assert.match(monthlyBudgetRunner, /monthly_budgets_one_category_per_month/);
+  assert.match(monthlyBudgetRunner, /realtime_enabled/);
+  assert.match(monthlyBudgetRunner, /rejectUnauthorized: true/);
+  assert.match(monthlyBudgetRunner, /to_regclass\('public\.monthly_budgets'\)/);
+  assert.match(monthlyBudgetRunner, /does not read|does not query|未读取账目/);
+  assert.match(monthlyBudgetLauncher, /apply-hosted-0010\.mjs/);
+  assert.match(monthlyBudgetLauncher, /Read-Host .* -AsSecureString/);
+  assert.match(monthlyBudgetLauncher, /Remove-Item Env:JZZ_SUPABASE_POOLER_URL/);
+  assert.doesNotMatch(monthlyBudgetRunner, /select \* from public\.(transactions|business_orders|accounts)/);
 });

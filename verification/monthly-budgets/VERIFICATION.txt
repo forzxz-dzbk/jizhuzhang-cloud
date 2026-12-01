@@ -1,0 +1,55 @@
+记祝账月预算功能 VERIFIED TRANSACTION
+TARGET: F:\AI\《记祝账》云端记账项目开发\06-云端候选-monthly-budgets
+GOAL: personal/business ledger-scoped monthly planning budgets; total/category limits; expense-only categories; never mutate transactions.
+Baseline commit: 3fa69956e83a7b59d1528b1deeabb8826db3892e (iPhone hotfix already on origin/main).
+Changed schema: public.monthly_budgets; RLS owner policy; authenticated CRUD only; anon no access; expense-category guard; unique monthly total/category indexes; Realtime publication.
+BASELINE command: pnpm test (baseline worktree). Literal summary: ℹ tests 68; ℹ pass 68; ℹ fail 0; exit 0.
+BASELINE build: pnpm build; vite build succeeded, 94 modules, JS 224.51 kB; CSS 22.49 kB; exit 0.
+MODIFIED command: pnpm test. Literal summary: ℹ tests 73; ℹ pass 73; ℹ fail 0; exit 0.
+MODIFIED DB test: pnpm test:db. Literal stdout: PASS migrations 0001-0010/RLS; split ledgers; owner-isolated goals and monthly budgets; optional daily target and core Realtime publication; Shanghai occurrence timestamps; transaction edit/delete with refund safeguards, accurate daily totals, and recurring reset; actual-received-date revenue; idempotent business flows; pending bill gates; cycle-safe restore. Exit 0.
+MODIFIED build: pnpm build; tsc -b && vite build succeeded, 96 modules, JS 224.51 kB; CSS 24.03 kB; exit 0 (no >500 kB chunk warning).
+PATCH reconstruction: git apply --check/apply against baseline commit succeeded; staged Git blob hashes for all 14 changed files matched reconstructed copy. Exit 0.
+Hosted migration: Supabase project SQL Editor displayed `Success. No rows returned` after executing migration 0010. This is additive; it creates only monthly_budgets structures and does not insert ledger/transaction data.
+Hosted read-only verification output: `monthly_budgets | true | monthly_budgets_owner_all:ALL | false | true` (RLS enabled, owner policy, anon SELECT false, authenticated CRUD true).
+Hosted read-only object verification output: `realtime=true`; indexes `monthly_budgets_by_owner_month, monthly_budgets_one_category_per_month, monthly_budgets_one_total_per_month, monthly_budgets_pkey`; trigger `monthly_budgets_category_guard`.
+SQL Editor correction: one interim run returned `ERROR: 42P07: relation "monthly_budgets" already exists` after the previous migration remained in the editor. No data change occurred from that failed re-run. Cleared the editor and reran the read-only verification successfully; the already-created table was verified intact.
+Changed code remains local on feature branch; production app deployment has not yet occurred.
+
+BASELINE SHA256 package.json 7C89BA5023C3A8183221EE4BE168A7B33BA76A7B460E1BB781D93F8F82957CB1
+MODIFIED SHA256 package.json 346DEB98DBBA3A52A96F0AEF35DF90E8980C119FFC127879E0E6520583C55A0E
+BASELINE SHA256 src/LedgerHome.tsx F295C1B13E61E74224D5A0619591A1E03E146A5698B7CEC72F1E8BD2F8F282AC
+MODIFIED SHA256 src/LedgerHome.tsx CFD2BAED8A02E43CC52700B593B3748C4CE53B8C6F9CEC7E767F9728A797F0CC
+BASELINE SHA256 src/style.css D423BC771A790114F4F6F07F3A15D7B6E2F8BFE94167A594E8E12ED5C2397248
+MODIFIED SHA256 src/style.css E048A87D8FA6919E158F376FF1DCB65069B18770893688F0907139A42166DB40
+BASELINE SHA256 tests/hosted-migration-runner.test.mjs B183954814F5A64D0CD743B37595B556AA2089B438F22934F5F5F1E7FFC675F2
+MODIFIED SHA256 tests/hosted-migration-runner.test.mjs 94E0F69459EF6AAC55EAA62BBF1AEA43144486A8EB2148161A08F82731C313FD
+BASELINE SHA256 tests/migration.local.mjs D09FB1B93A9A5F1350BF03C23B907B3E9FFB042C918B1853F03EA781A1EBF0DB
+MODIFIED SHA256 tests/migration.local.mjs 2D90EC8260D8EB96075B4CC1EE694BCAADD177381613BE5FFB3519B55B15C5EE
+BASELINE SHA256 tests/pwa.test.mjs B86B85ED5666D26F312D170B6A8B346145E57606C68F8510D74A146C7F1C5120
+MODIFIED SHA256 tests/pwa.test.mjs 08AAD7E67D32F09A34145501E020196FA34272DD1250730EC18473858C85902A
+BASELINE SHA256 tests/schema-contract.test.mjs 7EEA19F2A85535576D0EE3E33C508245B882E3A0FF1257108A2594C81150C42C
+MODIFIED SHA256 tests/schema-contract.test.mjs 94D610293F40B3172221D270FEE4F02CB403C5893A837E95EFA14A4B0578B62C
+BASELINE ABSENT scripts/apply-hosted-0010.mjs
+MODIFIED SHA256 scripts/apply-hosted-0010.mjs FB08A1EE13320AA7FFF706E0F963F92974F3D51BDD802D7C5441C1465BA61080
+BASELINE ABSENT scripts/apply-hosted-0010.ps1
+MODIFIED SHA256 scripts/apply-hosted-0010.ps1 030F162CAD6166A705399EFD11C00FD1F6094EAB4030EFCE20200E89B965A7BA
+BASELINE ABSENT src/MonthlyBudgets.tsx
+MODIFIED SHA256 src/MonthlyBudgets.tsx 6F619978797F6EC689F5EC9CD17CDDAF5019469218ED7CE2DCAA21AE9CFCA86E
+BASELINE ABSENT src/monthly-budget.d.mts
+MODIFIED SHA256 src/monthly-budget.d.mts 89C40056782BE87CB0C3E222254F81CDEA1D0775DAB5BD21539B4D3DE99412C7
+BASELINE ABSENT src/monthly-budget.mjs
+MODIFIED SHA256 src/monthly-budget.mjs 90A0D49D61857A61BF91ED88898992A31B368D0ED002244AF93A7A43AE765BFA
+BASELINE ABSENT supabase/migrations/0010_monthly_budgets.sql
+MODIFIED SHA256 supabase/migrations/0010_monthly_budgets.sql 0F14A17F2A5421D01FE622081C81A8AF95A10ABF8B870C0AF6B89AA083C16757
+BASELINE ABSENT tests/monthly-budget.test.mjs
+MODIFIED SHA256 tests/monthly-budget.test.mjs EE4091E7F973D8A614301192D71F248B608B47DD37E0E3A30BD91501D9A238B8
+ROLLBACK command: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File verification/monthly-budgets/ROLLBACK.ps1 <separate modified worktree root>`; stdout `Rolled back monthly-budget source changes; hosted additive schema left untouched.`; exit 0. Then same input `pnpm test` on restored project: literal summary `ℹ tests 68; ℹ pass 68; ℹ fail 0`; exit 0. SHA256 of all seven restored tracked files equals BASELINE_FILE; seven added source/migration files absent. The cloud additive table intentionally remains (no destructive rollback against user database).
+
+Corrections and observed tool errors:
+- Initial patch export used PowerShell `Set-Content -NoNewline`, concatenating diff lines; `git apply --check` exit 128, `No valid patches in input`. Re-generated raw Git stdout bytes with Node `spawnSync` + `writeFileSync`; patch check/apply exit 0 and staged Git blob hashes for all 14 source files matched.
+- Intermediate `git apply --check` with `core.autocrlf=false` exit 1 due Windows checkout line-ending mismatch. Corrected with the repository's normal Git conversion; final `git apply --check`/`git apply` exit 0, blob reconstruction true.
+- First rollback worktree attempt used a not-yet-created directory as process working directory (CreateProcess OS error 267, no command executed). Second attempt used an incorrect guessed commit hash (`git worktree add` exit 128, invalid reference). Corrected by resolving `HEAD` inside the dispatcher; rollback worktree created and tests passed.
+- Full artifact `git diff --cached --check` reported patch-context whitespace plus existing blank line-at-EOF copies; changed-source-only `git diff --cached --check` succeeded. No whitespace issues were found in source changes.
+Publication attempt: `git push origin HEAD:refs/heads/main` (current candidate `bf8b037b4d550e480f27023b97a6f0f1b2a521bc`) exited 128: `fatal: unable to access 'https://github.com/forzxz-dzbk/jizhuzhang-cloud.git/': Recv failure: Connection was reset`. Retry with `git -c http.version=HTTP/1.1 push origin HEAD:refs/heads/main` exited 1 with the same reset. Read-only `git -c http.version=HTTP/1.1 ls-remote origin refs/heads/main` also exited 128 with the same reset. Therefore the local commit and hosted schema exist, but GitHub Pages has not received this UI feature; do not claim it is deployed. The app remains running old production bundle until GitHub connectivity permits push.
+Live read-only check after push reset: GitHub Pages `https://forzxz-dzbk.github.io/jizhuzhang-cloud/` returned HTTP 200, title `记祝账`; active JS `/jizhuzhang-cloud/assets/index-lNaFYok9.js` returned HTTP 200 but `monthly_budgets` and `月度预算` were absent. This confirms the monthly-budget frontend is not yet deployed as of this check.
+Prior-behavior probe correction: an initial post-commit invocation used a path relative to the isolated worktree and returned Node MODULE_NOT_FOUND (exit 1); reran from the authoritative original project artifact directory with absolute paths. Literal results: baseline false/false/false, modified true/true/true, rollback false/false/false; all exit 0.

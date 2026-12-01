@@ -90,6 +90,20 @@
 .filter-clear{min-height:40px;padding:8px 12px}
 .copy-previous-button{min-height:40px;padding:8px 12px;margin:0 0 8px}
 .copy-previous-message{margin:4px 0 10px;padding:8px 10px;border-radius:10px;background:#eaf5f2;color:#35645d;font-size:13px}
+.budget-month-label{display:grid;gap:4px;margin:0;min-width:min(180px,48vw);font-size:12px;color:#64737a}
+.budget-month-label input{min-width:0;padding:8px;font-size:14px}
+.budget-actual-summary{margin:12px 0;padding:10px 12px;border-radius:12px;background:#f4f8f7;font-size:14px}
+.budget-form{display:grid;grid-template-columns:minmax(140px,1fr) minmax(150px,1fr) auto;align-items:end;gap:10px;margin:12px 0}
+.budget-form label{min-width:0;margin:0;font-size:13px}
+.budget-form input,.budget-form select{width:100%;min-width:0}
+.monthly-budget-row{padding:12px 0;border-top:1px solid #edf0f1}
+.monthly-budget-heading,.monthly-budget-actions{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.monthly-budget-heading span,.monthly-budget-actions small{color:#637178;font-size:13px}
+.budget-progress{height:9px;margin:10px 0 8px;border-radius:999px;background:#e8edeb;overflow:hidden}
+.budget-progress span{display:block;height:100%;border-radius:999px;background:#29927f;transition:width .2s}
+.budget-progress.over-budget span{background:#df6466}.budget-over-label{color:#a4363e!important}
+.monthly-budget-actions button{min-height:36px;padding:6px 10px;font-size:12px}
+@media(max-width:520px){.budget-month-label input,.budget-form input,.budget-form select{font-size:16px}.budget-form{grid-template-columns:1fr}.budget-form button{width:100%}.monthly-budget-heading{align-items:flex-start;flex-direction:column;gap:4px}.monthly-budget-actions{justify-content:flex-end;flex-wrap:wrap}.monthly-budget-actions small{margin-right:auto}}
 
 /* iPhone quick-entry: keep the close/type controls fixed above the only
    scrolling region, and prevent Safari's <16px input auto-zoom. */
