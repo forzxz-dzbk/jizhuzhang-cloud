@@ -6,6 +6,7 @@ import { RecurringExpenses } from './RecurringExpenses';
 import { LedgerOverview } from './LedgerOverview';
 import { CloudBackup } from './CloudBackup';
 import { applyTransactionFilters, escapeLikePattern, type TransactionSearchFilters } from './transaction-search.mjs';
+import { buildPreviousTransactionDraft } from './transaction-copy.mjs';
 import { AccountBalances } from './AccountBalances';
 import { BusinessOrderStatistics } from './BusinessOrderStatistics';
 import { SavingsGoals } from './SavingsGoals';
@@ -84,6 +85,11 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
   const [entryOpen,setEntryOpen]=useState(false);
   const quickEntryCloseRef=useRef<HTMLButtonElement|null>(null);
   const [selectedCategoryId,setSelectedCategoryId]=useState('');
+  const [entryAmount,setEntryAmount]=useState('');
+  const [entryNote,setEntryNote]=useState('');
+  const [entryAccountId,setEntryAccountId]=useState('');
+  const [copyingPrevious,setCopyingPrevious]=useState(false);
+  const [copyPreviousMessage,setCopyPreviousMessage]=useState('');
   const [editingTransaction,setEditingTransaction]=useState<Transaction|null>(null);
   const closeQuickEntry = useCallback(() => {
     if (window.history.state?.jizhuzhangQuickEntry === true) window.history.back();
@@ -194,7 +200,9 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
         categoryRows = (seeded.data ?? []) as Category[];
       }
       if(!isCurrent())return;
-      setAccounts((a.data ?? []) as Account[]);setCategories(categoryRows);setOrders((o.data??[]) as BusinessOrder[]);
+      const accountRows=(a.data??[]) as Account[];
+      setAccounts(accountRows);setCategories(categoryRows);setOrders((o.data??[]) as BusinessOrder[]);
+      setEntryAccountId(current=>accountRows.some(item=>item.id===current)?current:accountRows[0]?.id??'');
       setSelectedCategoryId(current=>categoryRows.some(item=>item.id===current&&item.flow===entryType)?current:categoryRows.find(item=>item.flow===entryType)?.id??'');
     } catch(cause) {
       if(isCurrent()){const message=`账户/分类/订单读取失败：${cause instanceof Error?cause.message:'网络错误'}`;clearOptions();setOptionsError(message);setError(message);}
@@ -225,6 +233,7 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
       transactionRequest.current++;optionsRequest.current++;transactionScope.current='';
       setTransactions([]);setHasMoreTransactions(false);setTransactionsLoading(true);
       setAccounts([]);setCategories([]);setOrders([]);setSelectedCategoryId('');
+      setEntryAmount('');setEntryNote('');setEntryAccountId('');setCopyPreviousMessage('');
       setOptionsError('');setOptionsLoading(true);setError('');setNotice('');
       setTransactionPage(0);setTransactionSearch('');setSearchQuery('');setTransactionFilters(EMPTY_TRANSACTION_FILTERS);
     }
@@ -239,6 +248,31 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
   function clearTransactionFilters() {
     setTransactionFilters(EMPTY_TRANSACTION_FILTERS);
     setTransactionPage(0);
+  }
+
+  async function copyPreviousTransaction() {
+    if(!supabase||!selected||optionsLoading||copyingPrevious)return;
+    const ledgerId=selected;
+    setCopyingPrevious(true);setCopyPreviousMessage('');setError('');
+    try {
+      const {data,error:queryError}=await supabase.from('transactions')
+        .select('type,amount,note,account_id,category_id')
+        .eq('ledger_id',ledgerId).in('type',['income','expense'])
+        .order('created_at',{ascending:false}).limit(1).maybeSingle();
+      if(selectedLedgerRef.current!==ledgerId)return;
+      if(queryError){setCopyPreviousMessage(`读取最近流水失败：${queryError.message}`);return;}
+      if(!data){setCopyPreviousMessage('当前账本还没有可复制的普通收支流水。');return;}
+      const draft=buildPreviousTransactionDraft(data,accounts,categories);
+      setEntryType(draft.type);setSelectedCategoryId(draft.categoryId);
+      setEntryAmount(draft.amount);setEntryNote(draft.note);setEntryAccountId(draft.accountId);
+      setCopyPreviousMessage('已带入最近一笔的金额、分类、账户和备注；核对后再保存。');
+    } catch(cause) {
+      if(selectedLedgerRef.current===ledgerId)setCopyPreviousMessage(`读取最近流水失败：${cause instanceof Error?cause.message:'网络错误'}`);
+    } finally { setCopyingPrevious(false); }
+  }
+
+  function openQuickEntry() {
+    setEntryType('expense');setEntryAmount('');setEntryNote('');setCopyPreviousMessage('');setEntryOpen(true);
   }
 
   async function createLedger(kind: Ledger['kind']) {
@@ -326,7 +360,7 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
       setRequestId(createRequestId());
       setTransactionSearch(''); setSearchQuery(''); setTransactionPage(0);
       await Promise.all([loadOptions(), loadTransactions(0,'')]);
-      formElement.reset(); closeQuickEntry();
+      formElement.reset();setEntryAmount('');setEntryNote('');setCopyPreviousMessage('');closeQuickEntry();
     }
     setBusy(false);
   }
@@ -456,7 +490,7 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
         </section>
       </>}
       {active && <>
-        <button className="floating-add" aria-label="新增支出或收入" onClick={() => { setEntryType('expense'); setEntryOpen(true); }}>+</button>
+        <button className="floating-add" aria-label="新增支出或收入" onClick={openQuickEntry}>+</button>
         <nav className="bottom-tabs" aria-label="主导航"><button className={activeTab==='ledger'?'active':''} onClick={()=>setActiveTab('ledger')}><span>▤</span>账本</button><button className={activeTab==='assets'?'active':''} onClick={()=>setActiveTab('assets')}><span>▱</span>资产</button><button className={activeTab==='stats'?'active':''} onClick={()=>setActiveTab('stats')}><span>▥</span>统计</button></nav>
       </>}
       {active && entryOpen && <div className="quick-entry-backdrop" role="presentation" onMouseDown={event=>{if(event.target===event.currentTarget)closeQuickEntry();}}><section className="quick-entry-sheet" role="dialog" aria-modal="true" aria-labelledby="quick-entry-title">
@@ -464,11 +498,13 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
           <div className="quick-entry-top"><button ref={quickEntryCloseRef} type="button" className="close-entry" aria-label="关闭" onClick={closeQuickEntry}>×</button><div className="entry-switch"><button type="button" aria-label="选择支出" aria-pressed={entryType==='expense'} className={entryType==='expense'?'expense-selected':''} onClick={()=>setEntryType('expense')}>支出</button><button type="button" aria-label="选择收入" aria-pressed={entryType==='income'} className={entryType==='income'?'income-selected':''} onClick={()=>setEntryType('income')}>收入</button></div><span className="quick-plus">＋</span></div>
           <div className="quick-entry-content">
           <h2 id="quick-entry-title">选择{entryType==='income'?'收入':'支出'}分类</h2>
+          <button type="button" className="copy-previous-button secondary" onClick={()=>void copyPreviousTransaction()} disabled={!supabase||!selected||optionsLoading||copyingPrevious}>{copyingPrevious?'读取上一笔…':'复制上一笔'}</button>
+          {copyPreviousMessage&&<p className="copy-previous-message" role="status">{copyPreviousMessage}</p>}
           <div className="category-grid">{visibleQuickEntryCategories(categories, entryType).map(item=>{const icon=DEFAULT_CATEGORIES[entryType as Category['flow']].find(value=>value.name===item.name)?.icon??'◻️';return <button type="button" key={item.id} className={selectedCategoryId===item.id?'category-tile selected-category':''} onClick={()=>setSelectedCategoryId(item.id)}><span className="category-icon">{icon}</span><span>{item.name}</span></button>})}</div>
           {selectedCategoryId&&<input type="hidden" name="category" value={selectedCategoryId}/>}
-          <div className="quick-amount-row"><label className="amount-label">金额（CNY）<input name="amount" type="number" min="0.01" step="0.01" required inputMode="decimal" placeholder="0.00"/></label><label>账户<select name="account" required disabled={accounts.length===0}>{accounts.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label></div>
+          <div className="quick-amount-row"><label className="amount-label">金额（CNY）<input name="amount" type="number" min="0.01" step="0.01" required inputMode="decimal" placeholder="0.00" value={entryAmount} onChange={event=>setEntryAmount(event.target.value)}/></label><label>账户<select name="account" required disabled={accounts.length===0} value={entryAccountId} onChange={event=>setEntryAccountId(event.target.value)}>{accounts.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label></div>
           <p className="entry-time">记账时间自动使用北京时间：{formatShanghaiTimestamp(new Date().toISOString())}</p>
-          <label>备注（选填）<input name="note" maxLength={500} placeholder="添加备注"/></label>
+          <label>备注（选填）<input name="note" maxLength={500} placeholder="添加备注" value={entryNote} onChange={event=>setEntryNote(event.target.value)}/></label>
           {active.kind==='business'&&entryType==='income'&&<details className="optional-details"><summary>订单名称和业务类型（选填）</summary><label>订单名称<input name="orderTitle" maxLength={160}/></label><label>业务类型<input name="businessType" maxLength={80}/></label></details>}
           {active.kind==='business'&&entryType==='expense'&&<label>关联订单（选填）<select name="costOrder"><option value="">不关联订单</option>{orders.map(order=><option key={order.id} value={order.id}>{order.order_date} · {order.title||'未填写订单名称'}</option>)}</select></label>}
           <details className="optional-details"><summary>更多记账方式（转账 / 退款）</summary><label>类型<select value={entryType} onChange={event=>setEntryType(event.target.value as typeof entryType)}><option value="expense">支出</option><option value="income">收入</option><option value="transfer">内部转账</option>{active.kind==='business'&&<option value="refund">业务退款</option>}</select></label>{entryType==='transfer'&&<label>转入账户<select name="transferAccount" required>{accounts.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}{entryType==='refund'&&<label>关联原订单<select name="refundOrder" required>{orders.map(order=><option key={order.id} value={order.id}>{order.order_date} · {order.title||'未填写订单名称'}</option>)}</select></label>}</details>
