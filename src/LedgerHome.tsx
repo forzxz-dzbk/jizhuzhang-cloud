@@ -36,9 +36,14 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
   const [hasMoreTransactions, setHasMoreTransactions] = useState(false);
   const [transactionsLoading, setTransactionsLoading] = useState(false);
   const transactionRequest = useRef(0);
+  const transactionScope = useRef('');
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [orders, setOrders] = useState<BusinessOrder[]>([]);
+  const [optionsLoading, setOptionsLoading] = useState(false);
+  const [optionsError, setOptionsError] = useState('');
+  const optionsRequest = useRef(0);
+  const optionsLedger = useRef('');
   const [accountName, setAccountName] = useState('');
   const [categoryName, setCategoryName] = useState('');
   const [categoryFlow, setCategoryFlow] = useState<Category['flow']>('expense');
@@ -99,6 +104,8 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
   }, [transactionSearch]);
   const loadTransactions=useCallback(async(page=transactionPage,filter=searchQuery)=>{
     const requestVersion=++transactionRequest.current;
+    const scope=`${selected}\u0000${page}\u0000${filter}`;
+    if(transactionScope.current!==scope){transactionScope.current=scope;setTransactions([]);setHasMoreTransactions(false);setError('');}
     const client=supabase;
     if(!client||!selected){setTransactions([]);setHasMoreTransactions(false);setTransactionsLoading(false);return;}
     setTransactionsLoading(true);
@@ -109,40 +116,55 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
       const start=page*TRANSACTION_PAGE_SIZE;
       const {data,error:queryError}=await request.range(start,start+TRANSACTION_PAGE_SIZE);
       if(requestVersion!==transactionRequest.current)return;
-      if(queryError)setError(`明细读取失败：${queryError.message}`);else {
+      if(queryError){setTransactions([]);setHasMoreTransactions(false);setError(`明细读取失败：${queryError.message}`);}else {
         const rows=(data??[]) as Transaction[];
         setTransactions(rows.slice(0,TRANSACTION_PAGE_SIZE));
         setHasMoreTransactions(rows.length>TRANSACTION_PAGE_SIZE);
       }
     } catch(cause) {
-      if(requestVersion===transactionRequest.current)setError(`明细读取失败：${cause instanceof Error?cause.message:'网络错误'}`);
+      if(requestVersion===transactionRequest.current){setTransactions([]);setHasMoreTransactions(false);setError(`明细读取失败：${cause instanceof Error?cause.message:'网络错误'}`);}
     } finally {
       if(requestVersion===transactionRequest.current)setTransactionsLoading(false);
     }
   },[selected,transactionPage,searchQuery]);
   useEffect(()=>{void loadTransactions();},[loadTransactions]);
   const loadOptions = useCallback(async () => {
-    if (!supabase || !selected) { setAccounts([]); setCategories([]); return; }
-    const [a, c, o] = await Promise.all([
-      supabase.from('accounts').select('id,name,opening_balance').eq('ledger_id', selected).eq('is_archived', false).order('name'),
-      supabase.from('categories').select('id,name,flow').eq('ledger_id', selected).eq('is_archived', false).order('name'),
-      supabase.from('business_orders').select('id,title,order_date').eq('ledger_id', selected).order('order_date',{ascending:false}),
-    ]);
-    if (a.error || c.error || o.error) setError(`账户/分类/订单读取失败：${a.error?.message ?? c.error?.message ?? o.error?.message}`);
-    else {
-      let categoryRows = (c.data ?? []) as Category[];
-      const missing = (['expense','income'] as const).flatMap(flow => missingDefaultCategories(categoryRows, flow).map(item => ({ ledger_id: selected, name: item.name, flow })));
-      if (missing.length) {
-        const { error: seedError } = await supabase.from('categories').insert(missing);
-        if (seedError) setError(`内置分类初始化失败：${seedError.message}`);
-        else {
-          const seeded = await supabase.from('categories').select('id,name,flow').eq('ledger_id', selected).eq('is_archived', false).order('name');
-          if (seeded.error) setError(`默认分类读取失败：${seeded.error.message}`);
-          else categoryRows = (seeded.data ?? []) as Category[];
-        }
+    const requestVersion=++optionsRequest.current;
+    const ledgerId=selected;
+    const isCurrent=()=>requestVersion===optionsRequest.current;
+    const clearOptions=()=>{setAccounts([]);setCategories([]);setOrders([]);setSelectedCategoryId('');};
+    const client=supabase;
+    if (!client || !ledgerId) { optionsLedger.current=ledgerId;clearOptions();setOptionsError('');setOptionsLoading(false);return; }
+    if(optionsLedger.current!==ledgerId){optionsLedger.current=ledgerId;clearOptions();}
+    setOptionsError('');setOptionsLoading(true);
+    try {
+      const [a, c, o] = await Promise.all([
+        client.from('accounts').select('id,name,opening_balance').eq('ledger_id', ledgerId).eq('is_archived', false).order('name'),
+        client.from('categories').select('id,name,flow').eq('ledger_id', ledgerId).eq('is_archived', false).order('name'),
+        client.from('business_orders').select('id,title,order_date').eq('ledger_id', ledgerId).order('order_date',{ascending:false}),
+      ]);
+      if(!isCurrent())return;
+      if (a.error || c.error || o.error) {
+        const message=`账户/分类/订单读取失败：${a.error?.message ?? c.error?.message ?? o.error?.message}`;clearOptions();setOptionsError(message);setError(message);return;
       }
-      setAccounts((a.data ?? []) as Account[]); setCategories(categoryRows); setOrders((o.data??[]) as BusinessOrder[]);
-      setSelectedCategoryId(current => categoryRows.some(item => item.id === current && item.flow === entryType) ? current : categoryRows.find(item => item.flow === entryType)?.id ?? '');
+      let categoryRows = (c.data ?? []) as Category[];
+      const missing = (['expense','income'] as const).flatMap(flow => missingDefaultCategories(categoryRows, flow).map(item => ({ ledger_id: ledgerId, name: item.name, flow })));
+      if (missing.length) {
+        const { error: seedError } = await client.from('categories').insert(missing);
+        if(!isCurrent())return;
+        if (seedError) { const message=`内置分类初始化失败：${seedError.message}`;clearOptions();setOptionsError(message);setError(message);return; }
+        const seeded = await client.from('categories').select('id,name,flow').eq('ledger_id', ledgerId).eq('is_archived', false).order('name');
+        if(!isCurrent())return;
+        if (seeded.error) { const message=`默认分类读取失败：${seeded.error.message}`;clearOptions();setOptionsError(message);setError(message);return; }
+        categoryRows = (seeded.data ?? []) as Category[];
+      }
+      if(!isCurrent())return;
+      setAccounts((a.data ?? []) as Account[]);setCategories(categoryRows);setOrders((o.data??[]) as BusinessOrder[]);
+      setSelectedCategoryId(current=>categoryRows.some(item=>item.id===current&&item.flow===entryType)?current:categoryRows.find(item=>item.flow===entryType)?.id??'');
+    } catch(cause) {
+      if(isCurrent()){const message=`账户/分类/订单读取失败：${cause instanceof Error?cause.message:'网络错误'}`;clearOptions();setOptionsError(message);setError(message);}
+    } finally {
+      if(isCurrent())setOptionsLoading(false);
     }
   }, [selected, entryType]);
   useEffect(() => { void loadOptions(); }, [loadOptions]);
@@ -162,6 +184,17 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
     return()=>{setSyncState('实时同步已断开');void client.removeChannel(channel);};
   },[selected,loadTransactions,loadOptions]);
 
+  function selectLedger(ledgerId: string) {
+    if(selected!==ledgerId){
+      transactionRequest.current++;optionsRequest.current++;transactionScope.current='';
+      setTransactions([]);setHasMoreTransactions(false);setTransactionsLoading(true);
+      setAccounts([]);setCategories([]);setOrders([]);setSelectedCategoryId('');
+      setOptionsError('');setOptionsLoading(true);setError('');setNotice('');
+      setTransactionPage(0);setTransactionSearch('');setSearchQuery('');
+    }
+    setSelected(ledgerId);
+  }
+
   async function createLedger(kind: Ledger['kind']) {
     if (!supabase) return;
     setBusy(true); setError(''); setNotice('');
@@ -171,7 +204,7 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
     if (insertError) setError(insertError.code === '23505' ? '该账本已存在，请刷新列表。' : `创建失败：${insertError.message}`);
     else {
       const ledger = data as Ledger;
-      setLedgers(current => [...current, ledger]); setSelected(ledger.id);
+      setLedgers(current => [...current, ledger]); selectLedger(ledger.id);
       const { error: accountError } = await supabase.from('accounts').insert({ ledger_id: ledger.id, name: '现金', opening_balance: 0 });
       if (accountError) setError(`“${name}”已创建，但默认现金账户创建失败：${accountError.message}`);
       setNotice(`${name}账本已保存到云端；默认分类正在准备。`);
@@ -344,7 +377,7 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
     {loading && <p role="status">正在读取云端账本…</p>}
     {!loading && ledgers.length === 0 && <section className="empty"><h2>开始记账</h2><p>创建支出或收入账本后即可使用。两类账本会独立保存、独立统计。</p></section>}
     {ledgers.length > 0 && <>
-      <nav className="ledger-tabs" aria-label="选择账本">{ledgers.map(row => <button key={row.id} className={selected === row.id ? 'selected' : 'secondary'} onClick={() => { setSelected(row.id); setActiveTab('ledger'); }}>{displayName(row)}</button>)}</nav>
+      <nav className="ledger-tabs" aria-label="选择账本">{ledgers.map(row => <button key={row.id} className={selected === row.id ? 'selected' : 'secondary'} onClick={() => { selectLedger(row.id);setActiveTab('ledger'); }}>{displayName(row)}</button>)}</nav>
       {active && activeTab === 'ledger' && <>
         <LedgerMonthCard ledgerId={active.id} kind={active.kind}/>
         <section className="recent-ledger panel" aria-label="近期流水"><div className="section-heading"><h2>近期流水</h2><button className="secondary compact-button" onClick={() => void loadTransactions(0, '')}>刷新</button></div>
@@ -370,7 +403,7 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
         <section className="panel all-transactions"><h2>全部流水</h2>
           <div className="transaction-tools"><label>按备注搜索<input type="search" aria-label="全部流水搜索" maxLength={120} value={transactionSearch} onChange={event=>setTransactionSearch(event.target.value)} placeholder="输入关键词查找云端流水"/></label><div className="transaction-pagination"><button className="secondary" disabled={busy||loading||transactionPage===0} onClick={()=>setTransactionPage(page=>Math.max(0,page-1))}>上一页</button><span>第 {transactionPage+1} 页</span><button className="secondary" disabled={busy||loading||!hasMoreTransactions} onClick={()=>setTransactionPage(page=>page+1)}>下一页</button></div></div>
           {transactions.length>0&&renderTransactionRows(transactions)}
-          {transactions.length===0&&!transactionsLoading&&<p className="empty">该账本暂无真实流水。</p>}
+          {transactions.length===0&&!transactionsLoading&&!error&&<p className="empty">该账本暂无真实流水。</p>}
         </section>
       </>}
       {active && <>
@@ -390,9 +423,11 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
           {active.kind==='business'&&entryType==='income'&&<details className="optional-details"><summary>订单名称和业务类型（选填）</summary><label>订单名称<input name="orderTitle" maxLength={160}/></label><label>业务类型<input name="businessType" maxLength={80}/></label></details>}
           {active.kind==='business'&&entryType==='expense'&&<label>关联订单（选填）<select name="costOrder"><option value="">不关联订单</option>{orders.map(order=><option key={order.id} value={order.id}>{order.order_date} · {order.title||'未填写订单名称'}</option>)}</select></label>}
           <details className="optional-details"><summary>更多记账方式（转账 / 退款）</summary><label>类型<select value={entryType} onChange={event=>setEntryType(event.target.value as typeof entryType)}><option value="expense">支出</option><option value="income">收入</option><option value="transfer">内部转账</option>{active.kind==='business'&&<option value="refund">业务退款</option>}</select></label>{entryType==='transfer'&&<label>转入账户<select name="transferAccount" required>{accounts.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}{entryType==='refund'&&<label>关联原订单<select name="refundOrder" required>{orders.map(order=><option key={order.id} value={order.id}>{order.order_date} · {order.title||'未填写订单名称'}</option>)}</select></label>}</details>
-          {accounts.length===0&&<p className="error">还没有账户，请先在“资产”中添加账户。</p>}
-          {(entryType==='income'||entryType==='expense')&&visibleQuickEntryCategories(categories, entryType).length===0&&<p className="error">暂无此类分类，请刷新页面后重试。</p>}
-          <button className="save-quick-entry" disabled={busy||accounts.length===0||((entryType==='income'||entryType==='expense')&&(!selectedCategoryId||!categories.some(item=>item.id===selectedCategoryId&&item.flow===entryType)))||(entryType==='refund'&&orders.length===0)}>{busy?'正在保存…':'保存'}</button>
+          {optionsLoading&&<p role="status">正在读取当前账本账户与分类…</p>}
+          {optionsError&&<p className="error" role="alert">{optionsError}</p>}
+          {!optionsLoading&&!optionsError&&accounts.length===0&&<p className="error">还没有账户，请先在“资产”中添加账户。</p>}
+          {!optionsLoading&&!optionsError&&(entryType==='income'||entryType==='expense')&&visibleQuickEntryCategories(categories, entryType).length===0&&<p className="error">暂无此类分类，请刷新页面后重试。</p>}
+          <button className="save-quick-entry" disabled={busy||optionsLoading||!!optionsError||accounts.length===0||((entryType==='income'||entryType==='expense')&&(!selectedCategoryId||!categories.some(item=>item.id===selectedCategoryId&&item.flow===entryType)))||(entryType==='refund'&&orders.length===0)}>{busy?'正在保存…':'保存'}</button>
           </div>
         </form>
       </section></div>}

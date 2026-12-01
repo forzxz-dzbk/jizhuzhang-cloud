@@ -20,3 +20,17 @@ test('transaction search escapes LIKE wildcards and queries the complete remote 
   assert.match(home, /已归档分类/);
   assert.match(home, /订单：\$\{order\.title \|\| '未填写订单名称'\}/);
 });
+
+test('ledger changes and failed reads cannot leave stale transactions or options selectable', async () => {
+  const home = await readFile(new URL('../src/LedgerHome.tsx', import.meta.url), 'utf8');
+  assert.match(home, /const transactionScope = useRef\(''\)/);
+  assert.match(home, /if\(transactionScope\.current!==scope\)\{transactionScope\.current=scope;setTransactions\(\[\]\);setHasMoreTransactions\(false\)/);
+  assert.match(home, /if\(queryError\)\{setTransactions\(\[\]\);setHasMoreTransactions\(false\);setError/);
+  assert.match(home, /const optionsRequest = useRef\(0\)/);
+  assert.match(home, /const isCurrent=\(\)=>requestVersion===optionsRequest\.current/);
+  assert.match(home, /if\(!isCurrent\(\)\)return;/);
+  assert.match(home, /clearOptions\(\);setOptionsError\(message\);setError\(message\)/);
+  assert.match(home, /function selectLedger\(ledgerId: string\)[\s\S]*transactionRequest\.current\+\+;optionsRequest\.current\+\+;transactionScope\.current='';/);
+  assert.match(home, /setTransactionSearch\(''\);setSearchQuery\(''\)/);
+  assert.match(home, /disabled=\{busy\|\|optionsLoading\|\|!!optionsError/);
+});
