@@ -50,6 +50,8 @@ test('quick-entry sheet does not auto-open the keyboard and exposes account iden
   assert.match(css, /\.quick-entry-sheet\{[^}]*overflow-y:auto/s);
   assert.match(css, /\.category-grid\{grid-template-columns:repeat\(5,minmax\(0,1fr\)\)/);
   assert.match(css, /\.category-grid\{grid-template-columns:repeat\(5,minmax\(0,1fr\)\);gap:6px 2px/);
+  assert.match(home, /quickEntryCloseRef\.current\?\.focus\(\{preventScroll:true\}\)/);
+  assert.match(css, /\.quick-entry-content-form input,\.quick-entry-content-form select\{font-size:16px\}/);
 });
 
 test('quick-entry can always be dismissed from close, browser back, or Escape', async () => {
@@ -72,4 +74,6 @@ test('iPhone quick-entry keeps close and flow controls outside the scrollable ca
   assert.match(css, /\.quick-entry-content\{flex:1;min-height:0;overflow-x:hidden;overflow-y:auto/);
   assert.match(css, /\.quick-entry-backdrop\{overflow:hidden;touch-action:none\}/);
   assert.match(css, /\.quick-entry-content>\.category-grid\{width:100%;max-width:100%;grid-template-columns:repeat\(5,minmax\(0,1fr\)\)\}/);
+  assert.match(css, /\.quick-entry-sheet:not\(\.edit-transaction-sheet\)\{display:flex;flex-direction:column/);
+  assert.match(css, /\.quick-entry-content-form>\.quick-entry-top\{position:relative;top:auto;z-index:12/);
 });

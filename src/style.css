@@ -88,3 +88,16 @@
 .transaction-filter-grid label{display:grid;gap:4px;margin:0;color:#69747a;font-size:12px}
 .transaction-filter-grid input,.transaction-filter-grid select{width:100%;min-width:0;padding:9px 10px;font-size:14px}
 .filter-clear{min-height:40px;padding:8px 12px}
+
+/* iPhone quick-entry: keep the close/type controls fixed above the only
+   scrolling region, and prevent Safari's <16px input auto-zoom. */
+.quick-entry-sheet:not(.edit-transaction-sheet){display:flex;flex-direction:column;height:min(92dvh,calc(100dvh - env(safe-area-inset-top)));max-height:calc(100dvh - env(safe-area-inset-top));min-height:0;overflow:hidden}
+.quick-entry-content-form{display:flex;flex:1;flex-direction:column;min-height:0;overflow:hidden}
+.quick-entry-content-form>.quick-entry-top{position:relative;top:auto;z-index:12;flex:0 0 auto;margin:0 0 8px;padding:8px 0;background:#f5f5f7;pointer-events:auto}
+.quick-entry-content-form>.quick-entry-top button{min-height:44px;touch-action:manipulation}
+.quick-entry-content{flex:1;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;padding-bottom:env(safe-area-inset-bottom)}
+.quick-entry-content-form input,.quick-entry-content-form select{font-size:16px}
+@media(max-width:760px), (pointer:coarse){
+  .quick-entry-backdrop{position:fixed;inset:0;height:100vh;height:100dvh;overflow:hidden;align-items:flex-end;touch-action:none}
+  .quick-entry-sheet:not(.edit-transaction-sheet){width:100%;max-width:720px;border-radius:20px 20px 0 0}
+}

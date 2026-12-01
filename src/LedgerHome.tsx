@@ -82,6 +82,7 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
   const [syncState,setSyncState]=useState('连接实时同步…');
   const [activeTab,setActiveTab]=useState<'ledger'|'assets'|'stats'>('ledger');
   const [entryOpen,setEntryOpen]=useState(false);
+  const quickEntryCloseRef=useRef<HTMLButtonElement|null>(null);
   const [selectedCategoryId,setSelectedCategoryId]=useState('');
   const [editingTransaction,setEditingTransaction]=useState<Transaction|null>(null);
   const closeQuickEntry = useCallback(() => {
@@ -106,6 +107,8 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
   useEffect(() => { selectedLedgerRef.current=selected; }, [selected]);
   useEffect(() => {
     if (!entryOpen) return;
+    // Avoid restoring focus to a text field on iOS Safari when the sheet mounts.
+    quickEntryCloseRef.current?.focus({preventScroll:true});
     const marker = 'jizhuzhangQuickEntry';
     if (window.history.state?.[marker] !== true) window.history.pushState({ ...(window.history.state ?? {}), [marker]: true }, '', window.location.href);
     const previousOverflow = document.body.style.overflow;
@@ -458,7 +461,7 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
       </>}
       {active && entryOpen && <div className="quick-entry-backdrop" role="presentation" onMouseDown={event=>{if(event.target===event.currentTarget)closeQuickEntry();}}><section className="quick-entry-sheet" role="dialog" aria-modal="true" aria-labelledby="quick-entry-title">
         <form className="quick-entry-form quick-entry-content-form" onSubmit={createTransaction}>
-          <div className="quick-entry-top"><button type="button" className="close-entry" aria-label="关闭" onClick={closeQuickEntry}>×</button><div className="entry-switch"><button type="button" aria-label="选择支出" aria-pressed={entryType==='expense'} className={entryType==='expense'?'expense-selected':''} onClick={()=>setEntryType('expense')}>支出</button><button type="button" aria-label="选择收入" aria-pressed={entryType==='income'} className={entryType==='income'?'income-selected':''} onClick={()=>setEntryType('income')}>收入</button></div><span className="quick-plus">＋</span></div>
+          <div className="quick-entry-top"><button ref={quickEntryCloseRef} type="button" className="close-entry" aria-label="关闭" onClick={closeQuickEntry}>×</button><div className="entry-switch"><button type="button" aria-label="选择支出" aria-pressed={entryType==='expense'} className={entryType==='expense'?'expense-selected':''} onClick={()=>setEntryType('expense')}>支出</button><button type="button" aria-label="选择收入" aria-pressed={entryType==='income'} className={entryType==='income'?'income-selected':''} onClick={()=>setEntryType('income')}>收入</button></div><span className="quick-plus">＋</span></div>
           <div className="quick-entry-content">
           <h2 id="quick-entry-title">选择{entryType==='income'?'收入':'支出'}分类</h2>
           <div className="category-grid">{visibleQuickEntryCategories(categories, entryType).map(item=>{const icon=DEFAULT_CATEGORIES[entryType as Category['flow']].find(value=>value.name===item.name)?.icon??'◻️';return <button type="button" key={item.id} className={selectedCategoryId===item.id?'category-tile selected-category':''} onClick={()=>setSelectedCategoryId(item.id)}><span className="category-icon">{icon}</span><span>{item.name}</span></button>})}</div>
