@@ -247,7 +247,7 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
       setRequestId(createRequestId());
       setTransactionSearch(''); setSearchQuery(''); setTransactionPage(0);
       await Promise.all([loadOptions(), loadTransactions(0,'')]);
-      formElement.reset(); setEntryOpen(false);
+      formElement.reset(); closeQuickEntry();
     }
     setBusy(false);
   }

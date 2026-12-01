@@ -59,6 +59,7 @@ test('quick-entry can always be dismissed from close, browser back, or Escape', 
   assert.match(home, /event\.key === 'Escape'/);
   assert.match(home, /onClick=\{closeQuickEntry\}/);
   assert.match(home, /if\(event\.target===event\.currentTarget\)closeQuickEntry\(\)/);
+  assert.match(home, /formElement\.reset\(\); closeQuickEntry\(\)/);
   assert.match(home, /aria-label="选择支出"/);
   assert.match(home, /aria-label="选择收入"/);
 });
