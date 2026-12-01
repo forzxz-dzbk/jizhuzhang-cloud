@@ -113,7 +113,19 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
   useEffect(() => { selectedLedgerRef.current=selected; }, [selected]);
   useEffect(() => {
     if (!entryOpen) return;
-    // Avoid restoring focus to a text field on iOS Safari when the sheet mounts.
+    // If Safari kept an old field focused, opening the sheet can summon the
+    // keyboard and pan/zoom the page before the user can reach the controls.
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && focused !== quickEntryCloseRef.current) focused.blur();
+    const viewport = window.visualViewport;
+    const syncQuickEntryViewport = () => {
+      const height = viewport?.height ?? window.innerHeight;
+      document.documentElement.style.setProperty('--quick-entry-viewport-height', `${height}px`);
+    };
+    syncQuickEntryViewport();
+    viewport?.addEventListener('resize', syncQuickEntryViewport);
+    viewport?.addEventListener('scroll', syncQuickEntryViewport);
+    // Never focus the amount input on open; keep close/type controls reachable.
     quickEntryCloseRef.current?.focus({preventScroll:true});
     const marker = 'jizhuzhangQuickEntry';
     if (window.history.state?.[marker] !== true) window.history.pushState({ ...(window.history.state ?? {}), [marker]: true }, '', window.location.href);
@@ -126,6 +138,9 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
     return () => {
       window.removeEventListener('popstate', closeOnBack);
       window.removeEventListener('keydown', closeOnEscape);
+      viewport?.removeEventListener('resize', syncQuickEntryViewport);
+      viewport?.removeEventListener('scroll', syncQuickEntryViewport);
+      document.documentElement.style.removeProperty('--quick-entry-viewport-height');
       document.body.style.overflow = previousOverflow;
     };
   }, [entryOpen, closeQuickEntry]);
@@ -493,7 +508,7 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
         <button className="floating-add" aria-label="新增支出或收入" onClick={openQuickEntry}>+</button>
         <nav className="bottom-tabs" aria-label="主导航"><button className={activeTab==='ledger'?'active':''} onClick={()=>setActiveTab('ledger')}><span>▤</span>账本</button><button className={activeTab==='assets'?'active':''} onClick={()=>setActiveTab('assets')}><span>▱</span>资产</button><button className={activeTab==='stats'?'active':''} onClick={()=>setActiveTab('stats')}><span>▥</span>统计</button></nav>
       </>}
-      {active && entryOpen && <div className="quick-entry-backdrop" role="presentation" onMouseDown={event=>{if(event.target===event.currentTarget)closeQuickEntry();}}><section className="quick-entry-sheet" role="dialog" aria-modal="true" aria-labelledby="quick-entry-title">
+      {active && entryOpen && <div className="quick-entry-backdrop" role="presentation" onMouseDown={event=>{if(event.target===event.currentTarget)closeQuickEntry();}} onClick={event=>{if(event.target===event.currentTarget)closeQuickEntry();}}><section className="quick-entry-sheet" role="dialog" aria-modal="true" aria-labelledby="quick-entry-title">
         <form className="quick-entry-form quick-entry-content-form" onSubmit={createTransaction}>
           <div className="quick-entry-top"><button ref={quickEntryCloseRef} type="button" className="close-entry" aria-label="关闭" onClick={closeQuickEntry}>×</button><div className="entry-switch"><button type="button" aria-label="选择支出" aria-pressed={entryType==='expense'} className={entryType==='expense'?'expense-selected':''} onClick={()=>setEntryType('expense')}>支出</button><button type="button" aria-label="选择收入" aria-pressed={entryType==='income'} className={entryType==='income'?'income-selected':''} onClick={()=>setEntryType('income')}>收入</button></div><span className="quick-plus">＋</span></div>
           <div className="quick-entry-content">

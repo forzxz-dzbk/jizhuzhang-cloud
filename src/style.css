@@ -100,6 +100,8 @@
 .quick-entry-content{flex:1;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;padding-bottom:env(safe-area-inset-bottom)}
 .quick-entry-content-form input,.quick-entry-content-form select{font-size:16px}
 @media(max-width:760px), (pointer:coarse){
-  .quick-entry-backdrop{position:fixed;inset:0;height:100vh;height:100dvh;overflow:hidden;align-items:flex-end;touch-action:none}
-  .quick-entry-sheet:not(.edit-transaction-sheet){width:100%;max-width:720px;border-radius:20px 20px 0 0}
+  .quick-entry-backdrop{position:fixed;inset:0;height:var(--quick-entry-viewport-height,100dvh);overflow:hidden;align-items:flex-end;touch-action:none;z-index:1000}
+  .quick-entry-sheet:not(.edit-transaction-sheet){width:100%;max-width:720px;height:min(92dvh,var(--quick-entry-viewport-height,100dvh));max-height:var(--quick-entry-viewport-height,100dvh);border-radius:20px 20px 0 0}
+  .quick-entry-content-form>.quick-entry-top{position:sticky;top:0;z-index:30;isolation:isolate;pointer-events:auto;flex:0 0 auto}
+  .quick-entry-content-form>.quick-entry-top button,.quick-entry-content-form>.quick-entry-top .entry-switch{position:relative;z-index:31;pointer-events:auto;touch-action:manipulation}
 }
