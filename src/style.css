@@ -170,3 +170,23 @@
   .quick-entry-content-form .entry-keypad button.keypad-utility{font-size:14px}
   .quick-entry-content-form .entry-keypad button.keypad-submit{font-size:17px}
 }
+
+/* Keep the quick-entry sheet attached to Safari's visible viewport and make
+   optional fields compact chips above the keypad. */
+@media(max-width:760px), (pointer:coarse){
+  .quick-entry-backdrop{inset:auto;top:var(--quick-entry-viewport-top,0px);left:var(--quick-entry-viewport-left,0px);right:auto;bottom:auto;width:var(--quick-entry-viewport-width,100vw);height:var(--quick-entry-viewport-height,100dvh)}
+  .quick-entry-sheet:not(.edit-transaction-sheet){width:100%;max-width:none}
+  .quick-entry-content-form>.quick-entry-top{grid-template-columns:44px minmax(0,1fr) 44px;}
+  .quick-entry-content-form>.quick-entry-top .close-entry{position:sticky;left:0;z-index:40}
+  .quick-entry-composer{gap:5px}
+  .entry-quick-options{display:flex;flex:0 0 auto;align-items:center;gap:6px;min-width:0;overflow-x:auto;overscroll-behavior-x:contain;padding:1px 0 2px;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+  .entry-quick-options::-webkit-scrollbar{display:none}
+  .entry-quick-options button{flex:0 0 auto;max-width:46vw;min-width:0;min-height:32px;padding:6px 11px;border:1px solid #edf0f1;border-radius:999px;background:#fff;color:#53636a;font-size:13px;font-weight:600;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;touch-action:manipulation}
+  .entry-quick-options button[aria-expanded="true"]{border-color:#cde4de;background:#eaf4f1;color:#246b60}
+  .quick-entry-content-form .quick-entry-auxiliary{flex:0 1 auto;max-height:min(20dvh,112px);min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;gap:4px}
+  .quick-entry-content-form .entry-option-field{display:grid;gap:4px;min-width:0;margin:0;padding:0 2px;color:#53636a;font-size:13px}
+  .quick-entry-content-form .entry-option-field input,.quick-entry-content-form .entry-option-field select{width:100%;min-width:0;min-height:38px;padding:7px 10px;border:1px solid #e8ecee;border-radius:12px;background:#fff;color:#263238;font-size:16px}
+  .quick-entry-content-form .entry-option-group{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  .quick-entry-content-form .entry-option-group .entry-option-field{min-width:0}
+  .quick-entry-content-form .entry-keypad{margin-top:1px}
+}

@@ -30,9 +30,11 @@ test('quick entry keeps account-scoped saving while grouping amount, Beijing tim
   const home = await readFile(new URL('../src/LedgerHome.tsx', import.meta.url), 'utf8');
   const css = await readFile(new URL('../src/style.css', import.meta.url), 'utf8');
   assert.match(home, /<input type="hidden" name="amount" value=\{entryAmount\}\/>/);
-  assert.match(home, /className="amount-entry-card" aria-label="金额、时间和备注"/);
+  assert.match(home, /className="amount-entry-card" aria-label="金额和北京时间"/);
   assert.match(home, /className="entry-time-chip"[\s\S]*formatShanghaiTimestamp/);
   assert.match(home, /name="note" maxLength=\{500\} placeholder="点击填写备注"/);
+  assert.match(home, /className="entry-quick-options" aria-label="可选信息"/);
+  assert.match(home, /type="hidden" name="note" value=\{entryNote\}/);
   assert.match(home, /className="entry-keypad" aria-label="金额数字键盘"/);
   assert.match(home, /form\.get\('amount'\)/);
   assert.match(css, /\.quick-entry-composer\{[^}]*overflow-y:auto/);

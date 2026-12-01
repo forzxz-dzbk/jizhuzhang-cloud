@@ -1,0 +1,196 @@
+diff --git a/src/LedgerHome.tsx b/src/LedgerHome.tsx
+index c65b18f..0bc2404 100644
+--- a/src/LedgerHome.tsx
++++ b/src/LedgerHome.tsx
+@@ -89,6 +89,12 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
+   const [entryAmount,setEntryAmount]=useState('');
+   const [entryNote,setEntryNote]=useState('');
+   const [entryAccountId,setEntryAccountId]=useState('');
++  const [entryAccountOpen,setEntryAccountOpen]=useState(false);
++  const [entryNoteOpen,setEntryNoteOpen]=useState(false);
++  const [entryOrderOpen,setEntryOrderOpen]=useState(false);
++  const [entryOrderTitle,setEntryOrderTitle]=useState('');
++  const [entryBusinessType,setEntryBusinessType]=useState('');
++  const [entryCostOrder,setEntryCostOrder]=useState('');
+   const [copyingPrevious,setCopyingPrevious]=useState(false);
+   const [copyPreviousMessage,setCopyPreviousMessage]=useState('');
+   const [editingTransaction,setEditingTransaction]=useState<Transaction|null>(null);
+@@ -119,9 +125,17 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
+     const focused = document.activeElement;
+     if (focused instanceof HTMLElement && focused.matches('input,textarea,select,[contenteditable="true"]')) focused.blur();
+     const viewport = window.visualViewport;
++    const viewportMeta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
++    const previousViewportContent = viewportMeta?.content;
++    viewportMeta?.setAttribute('content', 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover');
++    window.scrollTo(0, 0);
+     const syncQuickEntryViewport = () => {
+       const height = viewport?.height ?? window.innerHeight;
++      const width = viewport?.width ?? window.innerWidth;
+       document.documentElement.style.setProperty('--quick-entry-viewport-height', `${height}px`);
++      document.documentElement.style.setProperty('--quick-entry-viewport-width', `${width}px`);
++      document.documentElement.style.setProperty('--quick-entry-viewport-top', `${viewport?.offsetTop ?? 0}px`);
++      document.documentElement.style.setProperty('--quick-entry-viewport-left', `${viewport?.offsetLeft ?? 0}px`);
+     };
+     syncQuickEntryViewport();
+     viewport?.addEventListener('resize', syncQuickEntryViewport);
+@@ -134,15 +148,27 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
+     document.body.style.overflow = 'hidden';
+     const closeOnBack = () => setEntryOpen(false);
+     const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') closeQuickEntry(); };
++    const blockGestureZoom = (event: Event) => event.preventDefault();
++    const blockPinchZoom = (event: TouchEvent) => { if (event.touches.length > 1) event.preventDefault(); };
+     window.addEventListener('popstate', closeOnBack);
+     window.addEventListener('keydown', closeOnEscape);
++    document.addEventListener('gesturestart', blockGestureZoom, { passive: false });
++    document.addEventListener('gesturechange', blockGestureZoom, { passive: false });
++    document.addEventListener('touchmove', blockPinchZoom, { passive: false });
+     return () => {
+       window.removeEventListener('popstate', closeOnBack);
+       window.removeEventListener('keydown', closeOnEscape);
+       viewport?.removeEventListener('resize', syncQuickEntryViewport);
+       viewport?.removeEventListener('scroll', syncQuickEntryViewport);
+       document.documentElement.style.removeProperty('--quick-entry-viewport-height');
++      document.documentElement.style.removeProperty('--quick-entry-viewport-width');
++      document.documentElement.style.removeProperty('--quick-entry-viewport-top');
++      document.documentElement.style.removeProperty('--quick-entry-viewport-left');
+       document.body.style.overflow = previousOverflow;
++      document.removeEventListener('gesturestart', blockGestureZoom);
++      document.removeEventListener('gesturechange', blockGestureZoom);
++      document.removeEventListener('touchmove', blockPinchZoom);
++      if (viewportMeta && previousViewportContent) viewportMeta.setAttribute('content', previousViewportContent);
+     };
+   }, [entryOpen, closeQuickEntry]);
+   useEffect(() => {
+@@ -280,7 +306,7 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
+       if(!data){setCopyPreviousMessage('当前账本还没有可复制的普通收支流水。');return;}
+       const draft=buildPreviousTransactionDraft(data,accounts,categories);
+       setEntryType(draft.type);setSelectedCategoryId(draft.categoryId);
+-      setEntryAmount(draft.amount);setEntryNote(draft.note);setEntryAccountId(draft.accountId);
++      setEntryAmount(draft.amount);setEntryNote(draft.note);setEntryAccountId(draft.accountId);setEntryAccountOpen(true);setEntryNoteOpen(Boolean(draft.note));
+       setCopyPreviousMessage('已带入最近一笔的金额、分类、账户和备注；核对后再保存。');
+     } catch(cause) {
+       if(selectedLedgerRef.current===ledgerId)setCopyPreviousMessage(`读取最近流水失败：${cause instanceof Error?cause.message:'网络错误'}`);
+@@ -292,7 +318,7 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
+     // to an effect lets iOS Safari render the modal against the keyboard viewport.
+     const focused = document.activeElement;
+     if (focused instanceof HTMLElement && focused.matches('input,textarea,select,[contenteditable="true"]')) focused.blur();
+-    setEntryType('expense');setEntryAmount('');setEntryNote('');setCopyPreviousMessage('');setEntryOpen(true);
++    setEntryType('expense');setEntryAmount('');setEntryNote('');setEntryAccountOpen(false);setEntryNoteOpen(false);setEntryOrderOpen(false);setEntryOrderTitle('');setEntryBusinessType('');setEntryCostOrder('');setCopyPreviousMessage('');setEntryOpen(true);
+   }
+ 
+   function handleAmountKey(key: string) {
+@@ -533,18 +559,28 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
+           {!optionsLoading&&!optionsError&&accounts.length===0&&<p className="error">还没有账户，请先在“资产”中添加账户。</p>}
+           </div>
+           <div className="quick-entry-composer">
+-          <div className="entry-account-strip"><span aria-hidden="true">▣</span><label><span className="sr-only">账户</span><select name="account" required disabled={accounts.length===0} value={entryAccountId} onChange={event=>setEntryAccountId(event.target.value)}>{accounts.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label></div>
+-          <section className="amount-entry-card" aria-label="金额、时间和备注">
++          <section className="amount-entry-card" aria-label="金额和北京时间">
+             <input type="hidden" name="amount" value={entryAmount}/>
+             <output className={`amount-display ${entryType==='income'?'income-display':'expense-display'}`} aria-live="polite"><span>¥</span><strong>{formatQuickAmountDisplay(entryAmount)}</strong></output>
+             <div className="amount-entry-meta">
+               <time className="entry-time-chip" dateTime={new Date().toISOString()} aria-label={`北京时间 ${formatShanghaiTimestamp(new Date().toISOString())}`} title={`北京时间 ${formatShanghaiTimestamp(new Date().toISOString())}`}><span aria-hidden="true">◷</span>{formatShanghaiTimestamp(new Date().toISOString()).slice(11)}</time>
+-              <label className="entry-note-field"><span className="sr-only">备注（选填）</span><input name="note" maxLength={500} placeholder="点击填写备注" value={entryNote} onChange={event=>setEntryNote(event.target.value)}/></label>
+             </div>
+           </section>
++          <div className="entry-quick-options" aria-label="可选信息">
++            <button type="button" aria-expanded={entryAccountOpen} aria-controls="entry-account-panel" onClick={()=>setEntryAccountOpen(value=>!value)}>账户 · {accounts.find(item=>item.id===entryAccountId)?.name??'选择'}</button>
++            <button type="button" aria-expanded={entryNoteOpen} aria-controls="entry-note-panel" onClick={()=>setEntryNoteOpen(value=>!value)}>备注{entryNote?' · 已填':''}</button>
++            {active.kind==='business'&&entryType==='expense'&&<button type="button" aria-expanded={entryOrderOpen} aria-controls="entry-order-panel" onClick={()=>setEntryOrderOpen(value=>!value)}>关联订单{entryCostOrder?' · 已选':''}</button>}
++            {active.kind==='business'&&entryType==='income'&&<button type="button" aria-expanded={entryOrderOpen} aria-controls="entry-order-panel" onClick={()=>setEntryOrderOpen(value=>!value)}>订单信息{entryOrderTitle?' · 已填':''}</button>}
++          </div>
+           <div className="quick-entry-auxiliary">
+-          {active.kind==='business'&&entryType==='income'&&<details className="optional-details"><summary>订单名称和业务类型（选填）</summary><label>订单名称<input name="orderTitle" maxLength={160}/></label><label>业务类型<input name="businessType" maxLength={80}/></label></details>}
+-          {active.kind==='business'&&entryType==='expense'&&<label>关联订单（选填）<select name="costOrder"><option value="">不关联订单</option>{orders.map(order=><option key={order.id} value={order.id}>{order.order_date} · {order.title||'未填写订单名称'}</option>)}</select></label>}
++          {!entryAccountOpen&&<input type="hidden" name="account" value={entryAccountId}/>}
++          {entryAccountOpen&&<label id="entry-account-panel" className="entry-option-field">账户<select name="account" required disabled={accounts.length===0} value={entryAccountId} onChange={event=>setEntryAccountId(event.target.value)}>{accounts.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
++          {!entryNoteOpen&&<input type="hidden" name="note" value={entryNote}/>}
++          {entryNoteOpen&&<label id="entry-note-panel" className="entry-option-field">备注（选填）<input name="note" maxLength={500} placeholder="点击填写备注" value={entryNote} onChange={event=>setEntryNote(event.target.value)}/></label>}
++          {active.kind==='business'&&entryType==='income'&&!entryOrderOpen&&<><input type="hidden" name="orderTitle" value={entryOrderTitle}/><input type="hidden" name="businessType" value={entryBusinessType}/></>}
++          {active.kind==='business'&&entryType==='income'&&entryOrderOpen&&<div id="entry-order-panel" className="entry-option-group"><label className="entry-option-field">订单名称<input name="orderTitle" maxLength={160} value={entryOrderTitle} onChange={event=>setEntryOrderTitle(event.target.value)}/></label><label className="entry-option-field">业务类型<input name="businessType" maxLength={80} value={entryBusinessType} onChange={event=>setEntryBusinessType(event.target.value)}/></label></div>}
++          {active.kind==='business'&&entryType==='expense'&&!entryOrderOpen&&<input type="hidden" name="costOrder" value={entryCostOrder}/>}
++          {active.kind==='business'&&entryType==='expense'&&entryOrderOpen&&<label id="entry-order-panel" className="entry-option-field">关联订单<select name="costOrder" value={entryCostOrder} onChange={event=>setEntryCostOrder(event.target.value)}><option value="">不关联订单</option>{orders.map(order=><option key={order.id} value={order.id}>{order.order_date} · {order.title||'未填写订单名称'}</option>)}</select></label>}
+           <details className="optional-details"><summary>更多记账方式（转账 / 退款）</summary><label>类型<select value={entryType} onChange={event=>setEntryType(event.target.value as typeof entryType)}><option value="expense">支出</option><option value="income">收入</option><option value="transfer">内部转账</option>{active.kind==='business'&&<option value="refund">业务退款</option>}</select></label>{entryType==='transfer'&&<label>转入账户<select name="transferAccount" required>{accounts.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}{entryType==='refund'&&<label>关联原订单<select name="refundOrder" required>{orders.map(order=><option key={order.id} value={order.id}>{order.order_date} · {order.title||'未填写订单名称'}</option>)}</select></label>}</details>
+           </div>
+           <div className="entry-keypad" aria-label="金额数字键盘">
+diff --git a/src/style.css b/src/style.css
+index 8ed11dd..58bbdb5 100644
+--- a/src/style.css
++++ b/src/style.css
+@@ -170,3 +170,23 @@
+   .quick-entry-content-form .entry-keypad button.keypad-utility{font-size:14px}
+   .quick-entry-content-form .entry-keypad button.keypad-submit{font-size:17px}
+ }
++
++/* Keep the quick-entry sheet attached to Safari's visible viewport and make
++   optional fields compact chips above the keypad. */
++@media(max-width:760px), (pointer:coarse){
++  .quick-entry-backdrop{inset:auto;top:var(--quick-entry-viewport-top,0px);left:var(--quick-entry-viewport-left,0px);right:auto;bottom:auto;width:var(--quick-entry-viewport-width,100vw);height:var(--quick-entry-viewport-height,100dvh)}
++  .quick-entry-sheet:not(.edit-transaction-sheet){width:100%;max-width:none}
++  .quick-entry-content-form>.quick-entry-top{grid-template-columns:44px minmax(0,1fr) 44px;}
++  .quick-entry-content-form>.quick-entry-top .close-entry{position:sticky;left:0;z-index:40}
++  .quick-entry-composer{gap:5px}
++  .entry-quick-options{display:flex;flex:0 0 auto;align-items:center;gap:6px;min-width:0;overflow-x:auto;overscroll-behavior-x:contain;padding:1px 0 2px;-webkit-overflow-scrolling:touch;scrollbar-width:none}
++  .entry-quick-options::-webkit-scrollbar{display:none}
++  .entry-quick-options button{flex:0 0 auto;max-width:46vw;min-width:0;min-height:32px;padding:6px 11px;border:1px solid #edf0f1;border-radius:999px;background:#fff;color:#53636a;font-size:13px;font-weight:600;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;touch-action:manipulation}
++  .entry-quick-options button[aria-expanded="true"]{border-color:#cde4de;background:#eaf4f1;color:#246b60}
++  .quick-entry-content-form .quick-entry-auxiliary{flex:0 1 auto;max-height:min(20dvh,112px);min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;gap:4px}
++  .quick-entry-content-form .entry-option-field{display:grid;gap:4px;min-width:0;margin:0;padding:0 2px;color:#53636a;font-size:13px}
++  .quick-entry-content-form .entry-option-field input,.quick-entry-content-form .entry-option-field select{width:100%;min-width:0;min-height:38px;padding:7px 10px;border:1px solid #e8ecee;border-radius:12px;background:#fff;color:#263238;font-size:16px}
++  .quick-entry-content-form .entry-option-group{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
++  .quick-entry-content-form .entry-option-group .entry-option-field{min-width:0}
++  .quick-entry-content-form .entry-keypad{margin-top:1px}
++}
+diff --git a/tests/quick-entry-amount.test.mjs b/tests/quick-entry-amount.test.mjs
+index a4e8e7a..5144eba 100644
+--- a/tests/quick-entry-amount.test.mjs
++++ b/tests/quick-entry-amount.test.mjs
+@@ -30,9 +30,11 @@ test('quick entry keeps account-scoped saving while grouping amount, Beijing tim
+   const home = await readFile(new URL('../src/LedgerHome.tsx', import.meta.url), 'utf8');
+   const css = await readFile(new URL('../src/style.css', import.meta.url), 'utf8');
+   assert.match(home, /<input type="hidden" name="amount" value=\{entryAmount\}\/>/);
+-  assert.match(home, /className="amount-entry-card" aria-label="金额、时间和备注"/);
++  assert.match(home, /className="amount-entry-card" aria-label="金额和北京时间"/);
+   assert.match(home, /className="entry-time-chip"[\s\S]*formatShanghaiTimestamp/);
+   assert.match(home, /name="note" maxLength=\{500\} placeholder="点击填写备注"/);
++  assert.match(home, /className="entry-quick-options" aria-label="可选信息"/);
++  assert.match(home, /type="hidden" name="note" value=\{entryNote\}/);
+   assert.match(home, /className="entry-keypad" aria-label="金额数字键盘"/);
+   assert.match(home, /form\.get\('amount'\)/);
+   assert.match(css, /\.quick-entry-composer\{[^}]*overflow-y:auto/);
+diff --git a/tests/quick-entry-layout.test.mjs b/tests/quick-entry-layout.test.mjs
+index 5149d69..c437985 100644
+--- a/tests/quick-entry-layout.test.mjs
++++ b/tests/quick-entry-layout.test.mjs
+@@ -2,14 +2,14 @@ import test from 'node:test';
+ import assert from 'node:assert/strict';
+ import { readFile } from 'node:fs/promises';
+ 
+-test('quick-entry uses compact amount, time, note and keypad layout', async () => {
++test('quick-entry prevents trapped zoom and hides optional fields behind compact keypad chips', async () => {
+   const projectRoot = process.env.QUICK_ENTRY_PROJECT_ROOT;
+   const homePath = projectRoot ? `${projectRoot}/src/LedgerHome.tsx` : new URL('../src/LedgerHome.tsx', import.meta.url);
+   const cssPath = projectRoot ? `${projectRoot}/src/style.css` : new URL('../src/style.css', import.meta.url);
+   const home = await readFile(homePath, 'utf8');
+   const css = await readFile(cssPath, 'utf8');
+   const checks = [
+-    [/className="amount-entry-card" aria-label="金额、时间和备注"/.test(home), 'amount panel is present'],
++    [/className="amount-entry-card" aria-label="金额和北京时间"/.test(home), 'amount panel is present'],
+     [/className="entry-time-chip"[\s\S]*北京时间/.test(home), 'Beijing time chip is present'],
+     [/placeholder="点击填写备注"/.test(home), 'note field is present'],
+     [/className="entry-keypad" aria-label="金额数字键盘"/.test(home), 'custom keypad is present'],
+@@ -20,6 +20,14 @@ test('quick-entry uses compact amount, time, note and keypad layout', async () =
+     [/\.quick-entry-content-form>\.quick-entry-composer\{display:flex;flex:0 0 auto;flex-direction:column;gap:5px;max-height:none;overflow:visible/.test(css), 'composer no longer clips its controls'],
+     [/\.quick-entry-content-form \.entry-keypad\{flex:0 0 auto;grid-template-rows:repeat\(4,minmax\(0,1fr\)\);height:clamp\(/.test(css), 'all keypad rows fit a bounded touch area'],
+     [/type="hidden" name="amount"/.test(home), 'amount is submitted without keyboard focus'],
++    [/className="entry-quick-options" aria-label="可选信息"/.test(home), 'optional information is placed in compact controls'],
++    [/aria-expanded={entryAccountOpen}/.test(home), 'account selection is toggleable'],
++    [/aria-expanded={entryNoteOpen}/.test(home), 'note is toggleable'],
++    [/type="hidden" name="account" value={entryAccountId}/.test(home), 'default account remains submitted while selector is collapsed'],
++    [/user-scalable=no/.test(home) && /maximum-scale=1/.test(home), 'zoom is constrained while quick entry is open'],
++    [/document\.addEventListener\('touchmove', blockPinchZoom, \{ passive: false \}\)/.test(home), 'pinch zoom gesture is prevented inside the modal'],
++    [/--quick-entry-viewport-left/.test(home) && /--quick-entry-viewport-width/.test(home), 'modal tracks visual viewport size and offset'],
++    [/\.quick-entry-backdrop\{inset:auto;top:var\(--quick-entry-viewport-top,0px\);left:var\(--quick-entry-viewport-left,0px\);right:auto;bottom:auto;width:var\(--quick-entry-viewport-width,100vw\)/.test(css), 'backdrop remains within visible Safari viewport'],
+   ];
+   for (const [passed, message] of checks) assert.ok(passed, message);
+ });

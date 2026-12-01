@@ -1,0 +1,44 @@
+iPhone quick-entry zoom recovery and optional-field toggles verification
+
+TARGET
+Project: F:\AI\《记祝账》云端候选-monthly-budgets
+Baseline commit: c4be98d4561b727690450ddcd7fee992dc8ca66c
+Changed state: LedgerHome quick-entry modal dynamically locks/restores viewport zoom, follows visualViewport width/height/offset, and exposes account/note/order as optional chips; responsive CSS keeps the exit control and keypad in the visible viewport.
+
+BASELINE
+Command: node --test LAYOUT_CHECK.test.mjs
+Input: BASELINE_FILE from the commit above, via QUICK_ENTRY_PROJECT_ROOT
+Literal stdout summary: ℹ tests 1; ℹ pass 0; ℹ fail 1
+stderr: (empty)
+Exit: 1
+Observed: no zoom reset/gesture guard/viewport offset anchoring; account and note fields are always rendered rather than optional chips.
+
+MODIFIED
+Command: node --test LAYOUT_CHECK.test.mjs
+Input: current worktree, via QUICK_ENTRY_PROJECT_ROOT
+Literal stdout summary: ℹ tests 1; ℹ pass 1; ℹ fail 0
+stderr: (empty)
+Exit: 0
+Observed: opening quick-entry sets initial-scale/maximum-scale=1 and temporarily disables user scaling, blocks pinch/gesture zoom, sizes/positions overlay from visualViewport; cleanup restores previous viewport metadata. Account selector, note, and business order data are hidden by default behind buttons above keypad; hidden values remain submitted, while expanded controls stay editable.
+
+ROLLBACK
+Command: powershell -File ROLLBACK.ps1 -TargetRoot ROLLBACK_COPY (executed with PowerShell call operator)
+Matching check: node --test LAYOUT_CHECK.test.mjs
+Literal stdout summary: ℹ tests 1; ℹ pass 0; ℹ fail 1
+stderr: (empty)
+Exit: 1
+Baseline LedgerHome SHA-256: 36BF4AD57645A7F3FC7836D2D6E5E10241F24376AFE446904CAC09D0273C17B6
+Restored LedgerHome SHA-256: 36BF4AD57645A7F3FC7836D2D6E5E10241F24376AFE446904CAC09D0273C17B6
+Baseline style.css SHA-256: F7D9DA4B5300613BA5EF0B37B7A748C05CC1510DB76AF602AAC3157B133C3CB4
+Restored style.css SHA-256: F7D9DA4B5300613BA5EF0B37B7A748C05CC1510DB76AF602AAC3157B133C3CB4
+Both restored hashes equal baseline: true
+
+DIFF RECONSTRUCTION
+Command: git apply --directory=PATCH_RECONSTRUCT DIFF_FILE.patch
+Exit: 0
+Observed: LedgerHome.tsx, style.css, quick-entry-layout.test.mjs and quick-entry-amount.test.mjs reconstruct to candidate text exactly after normalizing Windows line endings.
+
+PROJECT CHECKS
+pnpm test: 78 pass; 0 fail; exit 0.
+pnpm build: tsc -b and Vite succeeded; 97 modules; CSS 32.43 kB, JS 224.51 kB; exit 0.
+pnpm test:db: PASS migrations 0001-0010/RLS and transaction integrity gates; exit 0.

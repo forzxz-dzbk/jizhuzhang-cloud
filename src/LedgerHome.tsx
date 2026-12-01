@@ -89,6 +89,12 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
   const [entryAmount,setEntryAmount]=useState('');
   const [entryNote,setEntryNote]=useState('');
   const [entryAccountId,setEntryAccountId]=useState('');
+  const [entryAccountOpen,setEntryAccountOpen]=useState(false);
+  const [entryNoteOpen,setEntryNoteOpen]=useState(false);
+  const [entryOrderOpen,setEntryOrderOpen]=useState(false);
+  const [entryOrderTitle,setEntryOrderTitle]=useState('');
+  const [entryBusinessType,setEntryBusinessType]=useState('');
+  const [entryCostOrder,setEntryCostOrder]=useState('');
   const [copyingPrevious,setCopyingPrevious]=useState(false);
   const [copyPreviousMessage,setCopyPreviousMessage]=useState('');
   const [editingTransaction,setEditingTransaction]=useState<Transaction|null>(null);
@@ -119,9 +125,17 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
     const focused = document.activeElement;
     if (focused instanceof HTMLElement && focused.matches('input,textarea,select,[contenteditable="true"]')) focused.blur();
     const viewport = window.visualViewport;
+    const viewportMeta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
+    const previousViewportContent = viewportMeta?.content;
+    viewportMeta?.setAttribute('content', 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover');
+    window.scrollTo(0, 0);
     const syncQuickEntryViewport = () => {
       const height = viewport?.height ?? window.innerHeight;
+      const width = viewport?.width ?? window.innerWidth;
       document.documentElement.style.setProperty('--quick-entry-viewport-height', `${height}px`);
+      document.documentElement.style.setProperty('--quick-entry-viewport-width', `${width}px`);
+      document.documentElement.style.setProperty('--quick-entry-viewport-top', `${viewport?.offsetTop ?? 0}px`);
+      document.documentElement.style.setProperty('--quick-entry-viewport-left', `${viewport?.offsetLeft ?? 0}px`);
     };
     syncQuickEntryViewport();
     viewport?.addEventListener('resize', syncQuickEntryViewport);
@@ -134,15 +148,27 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
     document.body.style.overflow = 'hidden';
     const closeOnBack = () => setEntryOpen(false);
     const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') closeQuickEntry(); };
+    const blockGestureZoom = (event: Event) => event.preventDefault();
+    const blockPinchZoom = (event: TouchEvent) => { if (event.touches.length > 1) event.preventDefault(); };
     window.addEventListener('popstate', closeOnBack);
     window.addEventListener('keydown', closeOnEscape);
+    document.addEventListener('gesturestart', blockGestureZoom, { passive: false });
+    document.addEventListener('gesturechange', blockGestureZoom, { passive: false });
+    document.addEventListener('touchmove', blockPinchZoom, { passive: false });
     return () => {
       window.removeEventListener('popstate', closeOnBack);
       window.removeEventListener('keydown', closeOnEscape);
       viewport?.removeEventListener('resize', syncQuickEntryViewport);
       viewport?.removeEventListener('scroll', syncQuickEntryViewport);
       document.documentElement.style.removeProperty('--quick-entry-viewport-height');
+      document.documentElement.style.removeProperty('--quick-entry-viewport-width');
+      document.documentElement.style.removeProperty('--quick-entry-viewport-top');
+      document.documentElement.style.removeProperty('--quick-entry-viewport-left');
       document.body.style.overflow = previousOverflow;
+      document.removeEventListener('gesturestart', blockGestureZoom);
+      document.removeEventListener('gesturechange', blockGestureZoom);
+      document.removeEventListener('touchmove', blockPinchZoom);
+      if (viewportMeta && previousViewportContent) viewportMeta.setAttribute('content', previousViewportContent);
     };
   }, [entryOpen, closeQuickEntry]);
   useEffect(() => {
@@ -280,7 +306,7 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
       if(!data){setCopyPreviousMessage('当前账本还没有可复制的普通收支流水。');return;}
       const draft=buildPreviousTransactionDraft(data,accounts,categories);
       setEntryType(draft.type);setSelectedCategoryId(draft.categoryId);
-      setEntryAmount(draft.amount);setEntryNote(draft.note);setEntryAccountId(draft.accountId);
+      setEntryAmount(draft.amount);setEntryNote(draft.note);setEntryAccountId(draft.accountId);setEntryAccountOpen(true);setEntryNoteOpen(Boolean(draft.note));
       setCopyPreviousMessage('已带入最近一笔的金额、分类、账户和备注；核对后再保存。');
     } catch(cause) {
       if(selectedLedgerRef.current===ledgerId)setCopyPreviousMessage(`读取最近流水失败：${cause instanceof Error?cause.message:'网络错误'}`);
@@ -292,7 +318,7 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
     // to an effect lets iOS Safari render the modal against the keyboard viewport.
     const focused = document.activeElement;
     if (focused instanceof HTMLElement && focused.matches('input,textarea,select,[contenteditable="true"]')) focused.blur();
-    setEntryType('expense');setEntryAmount('');setEntryNote('');setCopyPreviousMessage('');setEntryOpen(true);
+    setEntryType('expense');setEntryAmount('');setEntryNote('');setEntryAccountOpen(false);setEntryNoteOpen(false);setEntryOrderOpen(false);setEntryOrderTitle('');setEntryBusinessType('');setEntryCostOrder('');setCopyPreviousMessage('');setEntryOpen(true);
   }
 
   function handleAmountKey(key: string) {
@@ -533,18 +559,28 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
           {!optionsLoading&&!optionsError&&accounts.length===0&&<p className="error">还没有账户，请先在“资产”中添加账户。</p>}
           </div>
           <div className="quick-entry-composer">
-          <div className="entry-account-strip"><span aria-hidden="true">▣</span><label><span className="sr-only">账户</span><select name="account" required disabled={accounts.length===0} value={entryAccountId} onChange={event=>setEntryAccountId(event.target.value)}>{accounts.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label></div>
-          <section className="amount-entry-card" aria-label="金额、时间和备注">
+          <section className="amount-entry-card" aria-label="金额和北京时间">
             <input type="hidden" name="amount" value={entryAmount}/>
             <output className={`amount-display ${entryType==='income'?'income-display':'expense-display'}`} aria-live="polite"><span>¥</span><strong>{formatQuickAmountDisplay(entryAmount)}</strong></output>
             <div className="amount-entry-meta">
               <time className="entry-time-chip" dateTime={new Date().toISOString()} aria-label={`北京时间 ${formatShanghaiTimestamp(new Date().toISOString())}`} title={`北京时间 ${formatShanghaiTimestamp(new Date().toISOString())}`}><span aria-hidden="true">◷</span>{formatShanghaiTimestamp(new Date().toISOString()).slice(11)}</time>
-              <label className="entry-note-field"><span className="sr-only">备注（选填）</span><input name="note" maxLength={500} placeholder="点击填写备注" value={entryNote} onChange={event=>setEntryNote(event.target.value)}/></label>
             </div>
           </section>
+          <div className="entry-quick-options" aria-label="可选信息">
+            <button type="button" aria-expanded={entryAccountOpen} aria-controls="entry-account-panel" onClick={()=>setEntryAccountOpen(value=>!value)}>账户 · {accounts.find(item=>item.id===entryAccountId)?.name??'选择'}</button>
+            <button type="button" aria-expanded={entryNoteOpen} aria-controls="entry-note-panel" onClick={()=>setEntryNoteOpen(value=>!value)}>备注{entryNote?' · 已填':''}</button>
+            {active.kind==='business'&&entryType==='expense'&&<button type="button" aria-expanded={entryOrderOpen} aria-controls="entry-order-panel" onClick={()=>setEntryOrderOpen(value=>!value)}>关联订单{entryCostOrder?' · 已选':''}</button>}
+            {active.kind==='business'&&entryType==='income'&&<button type="button" aria-expanded={entryOrderOpen} aria-controls="entry-order-panel" onClick={()=>setEntryOrderOpen(value=>!value)}>订单信息{entryOrderTitle?' · 已填':''}</button>}
+          </div>
           <div className="quick-entry-auxiliary">
-          {active.kind==='business'&&entryType==='income'&&<details className="optional-details"><summary>订单名称和业务类型（选填）</summary><label>订单名称<input name="orderTitle" maxLength={160}/></label><label>业务类型<input name="businessType" maxLength={80}/></label></details>}
-          {active.kind==='business'&&entryType==='expense'&&<label>关联订单（选填）<select name="costOrder"><option value="">不关联订单</option>{orders.map(order=><option key={order.id} value={order.id}>{order.order_date} · {order.title||'未填写订单名称'}</option>)}</select></label>}
+          {!entryAccountOpen&&<input type="hidden" name="account" value={entryAccountId}/>}
+          {entryAccountOpen&&<label id="entry-account-panel" className="entry-option-field">账户<select name="account" required disabled={accounts.length===0} value={entryAccountId} onChange={event=>setEntryAccountId(event.target.value)}>{accounts.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
+          {!entryNoteOpen&&<input type="hidden" name="note" value={entryNote}/>}
+          {entryNoteOpen&&<label id="entry-note-panel" className="entry-option-field">备注（选填）<input name="note" maxLength={500} placeholder="点击填写备注" value={entryNote} onChange={event=>setEntryNote(event.target.value)}/></label>}
+          {active.kind==='business'&&entryType==='income'&&!entryOrderOpen&&<><input type="hidden" name="orderTitle" value={entryOrderTitle}/><input type="hidden" name="businessType" value={entryBusinessType}/></>}
+          {active.kind==='business'&&entryType==='income'&&entryOrderOpen&&<div id="entry-order-panel" className="entry-option-group"><label className="entry-option-field">订单名称<input name="orderTitle" maxLength={160} value={entryOrderTitle} onChange={event=>setEntryOrderTitle(event.target.value)}/></label><label className="entry-option-field">业务类型<input name="businessType" maxLength={80} value={entryBusinessType} onChange={event=>setEntryBusinessType(event.target.value)}/></label></div>}
+          {active.kind==='business'&&entryType==='expense'&&!entryOrderOpen&&<input type="hidden" name="costOrder" value={entryCostOrder}/>}
+          {active.kind==='business'&&entryType==='expense'&&entryOrderOpen&&<label id="entry-order-panel" className="entry-option-field">关联订单<select name="costOrder" value={entryCostOrder} onChange={event=>setEntryCostOrder(event.target.value)}><option value="">不关联订单</option>{orders.map(order=><option key={order.id} value={order.id}>{order.order_date} · {order.title||'未填写订单名称'}</option>)}</select></label>}
           <details className="optional-details"><summary>更多记账方式（转账 / 退款）</summary><label>类型<select value={entryType} onChange={event=>setEntryType(event.target.value as typeof entryType)}><option value="expense">支出</option><option value="income">收入</option><option value="transfer">内部转账</option>{active.kind==='business'&&<option value="refund">业务退款</option>}</select></label>{entryType==='transfer'&&<label>转入账户<select name="transferAccount" required>{accounts.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}{entryType==='refund'&&<label>关联原订单<select name="refundOrder" required>{orders.map(order=><option key={order.id} value={order.id}>{order.order_date} · {order.title||'未填写订单名称'}</option>)}</select></label>}</details>
           </div>
           <div className="entry-keypad" aria-label="金额数字键盘">
