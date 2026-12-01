@@ -10,7 +10,8 @@ test('transaction search escapes LIKE wildcards and queries the complete remote 
   assert.match(home, /request\.range\(start,start\+TRANSACTION_PAGE_SIZE\)/);
   assert.match(home, /rows\.length>TRANSACTION_PAGE_SIZE/);
   assert.match(home, /transactionRequest\.current/);
-  assert.match(home, /requestVersion!==transactionRequest\.current/);
+  assert.match(home, /const isCurrent=\(\)=>requestVersion===transactionRequest\.current&&selectedLedgerRef\.current===ledgerId/);
+  assert.match(home, /if\(!isCurrent\(\)\)return;/);
   assert.match(home, /正在加载云端流水/);
   assert.match(home, /搜索备注/);
   assert.match(home, /setTransactionPage\(page=>page\+1\)/);
@@ -28,6 +29,8 @@ test('ledger changes and failed reads cannot leave stale transactions or options
   assert.match(home, /if\(queryError\)\{setTransactions\(\[\]\);setHasMoreTransactions\(false\);setError/);
   assert.match(home, /const optionsRequest = useRef\(0\)/);
   assert.match(home, /const isCurrent=\(\)=>requestVersion===optionsRequest\.current/);
+  assert.match(home, /if\(selectedLedgerRef\.current!==ledgerId\)return;/);
+  assert.match(home, /selectedLedgerRef\.current===ledgerId/);
   assert.match(home, /if\(!isCurrent\(\)\)return;/);
   assert.match(home, /clearOptions\(\);setOptionsError\(message\);setError\(message\)/);
   assert.match(home, /function selectLedger\(ledgerId: string\)[\s\S]*transactionRequest\.current\+\+;optionsRequest\.current\+\+;transactionScope\.current='';/);

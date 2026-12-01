@@ -29,6 +29,7 @@ const TRANSACTION_PAGE_SIZE = 100;
 export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut: () => Promise<void> }) {
   const [ledgers, setLedgers] = useState<Ledger[]>([]);
   const [selected, setSelected] = useState('');
+  const selectedLedgerRef = useRef('');
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [transactionSearch, setTransactionSearch] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -77,6 +78,7 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
   }, []);
 
   useEffect(() => { void loadLedgers(); }, [loadLedgers]);
+  useEffect(() => { selectedLedgerRef.current=selected; }, [selected]);
   useEffect(() => {
     if (!entryOpen) return;
     const marker = 'jizhuzhangQuickEntry';
@@ -103,35 +105,39 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
     return () => window.clearTimeout(timer);
   }, [transactionSearch]);
   const loadTransactions=useCallback(async(page=transactionPage,filter=searchQuery)=>{
+    const ledgerId=selected;
+    if(selectedLedgerRef.current!==ledgerId)return;
     const requestVersion=++transactionRequest.current;
-    const scope=`${selected}\u0000${page}\u0000${filter}`;
+    const isCurrent=()=>requestVersion===transactionRequest.current&&selectedLedgerRef.current===ledgerId;
+    const scope=`${ledgerId}\u0000${page}\u0000${filter}`;
     if(transactionScope.current!==scope){transactionScope.current=scope;setTransactions([]);setHasMoreTransactions(false);setError('');}
     const client=supabase;
-    if(!client||!selected){setTransactions([]);setHasMoreTransactions(false);setTransactionsLoading(false);return;}
+    if(!client||!ledgerId){setTransactions([]);setHasMoreTransactions(false);setTransactionsLoading(false);return;}
     setTransactionsLoading(true);
     try {
       let request=client.from('transactions').select('id,type,amount,occurred_on,occurred_at,created_at,note,account_id,transfer_account_id,category_id,business_order_id,refund_order_id,cost_order_id,recurring_instance_id')
-        .eq('ledger_id',selected).order('occurred_on',{ascending:false});
+        .eq('ledger_id',ledgerId).order('occurred_on',{ascending:false});
       if(filter) request=request.ilike('note',`%${escapeLikePattern(filter)}%`);
       const start=page*TRANSACTION_PAGE_SIZE;
       const {data,error:queryError}=await request.range(start,start+TRANSACTION_PAGE_SIZE);
-      if(requestVersion!==transactionRequest.current)return;
+      if(!isCurrent())return;
       if(queryError){setTransactions([]);setHasMoreTransactions(false);setError(`明细读取失败：${queryError.message}`);}else {
         const rows=(data??[]) as Transaction[];
         setTransactions(rows.slice(0,TRANSACTION_PAGE_SIZE));
         setHasMoreTransactions(rows.length>TRANSACTION_PAGE_SIZE);
       }
     } catch(cause) {
-      if(requestVersion===transactionRequest.current){setTransactions([]);setHasMoreTransactions(false);setError(`明细读取失败：${cause instanceof Error?cause.message:'网络错误'}`);}
+      if(isCurrent()){setTransactions([]);setHasMoreTransactions(false);setError(`明细读取失败：${cause instanceof Error?cause.message:'网络错误'}`);}
     } finally {
-      if(requestVersion===transactionRequest.current)setTransactionsLoading(false);
+      if(isCurrent())setTransactionsLoading(false);
     }
   },[selected,transactionPage,searchQuery]);
   useEffect(()=>{void loadTransactions();},[loadTransactions]);
   const loadOptions = useCallback(async () => {
-    const requestVersion=++optionsRequest.current;
     const ledgerId=selected;
-    const isCurrent=()=>requestVersion===optionsRequest.current;
+    if(selectedLedgerRef.current!==ledgerId)return;
+    const requestVersion=++optionsRequest.current;
+    const isCurrent=()=>requestVersion===optionsRequest.current&&selectedLedgerRef.current===ledgerId;
     const clearOptions=()=>{setAccounts([]);setCategories([]);setOrders([]);setSelectedCategoryId('');};
     const client=supabase;
     if (!client || !ledgerId) { optionsLedger.current=ledgerId;clearOptions();setOptionsError('');setOptionsLoading(false);return; }
@@ -186,6 +192,7 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
 
   function selectLedger(ledgerId: string) {
     if(selected!==ledgerId){
+      selectedLedgerRef.current=ledgerId;
       transactionRequest.current++;optionsRequest.current++;transactionScope.current='';
       setTransactions([]);setHasMoreTransactions(false);setTransactionsLoading(true);
       setAccounts([]);setCategories([]);setOrders([]);setSelectedCategoryId('');
