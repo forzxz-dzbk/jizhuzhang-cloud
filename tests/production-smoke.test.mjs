@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { inspectMobileStyles, parseEnvText, runProductionSmoke } from '../src/production-smoke-core.mjs';
 
 const html = '<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"><link rel="stylesheet" href="/assets/app.css"><script src="/assets/app.js"></script>';
-const css = '.transaction-list li{display:grid;grid-template-columns:minmax(0,1fr) auto}.category-grid{grid-template-columns:repeat(4,minmax(0,1fr))}@media (max-width:760px),(pointer:coarse){.quick-entry-sheet{max-height:100dvh;padding-bottom:env(safe-area-inset-bottom)}}';
+const css = '.transaction-list li{display:grid;grid-template-columns:minmax(0,1fr) auto}.category-grid{grid-template-columns:repeat(5,minmax(0,1fr))}@media (max-width:760px),(pointer:coarse){.quick-entry-sheet{max-height:100dvh;padding-bottom:env(safe-area-inset-bottom)}.category-grid{grid-template-columns:repeat(5,minmax(0,1fr))}}';
 
 test('production CSS probe accepts minified iPhone media queries', () => {
-  assert.deepEqual(inspectMobileStyles(html, css), { viewportFit: true, coarsePointerLayout: true, transactionGrid: true, fourColumnCategories: true, dynamicViewport: true, safeArea: true });
+  assert.deepEqual(inspectMobileStyles(html, css), { viewportFit: true, coarsePointerLayout: true, transactionGrid: true, fiveColumnCategories: true, dynamicViewport: true, safeArea: true });
 });
 
 test('environment parser reads public client settings without modifying or logging them', () => {

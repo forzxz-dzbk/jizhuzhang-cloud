@@ -13,11 +13,24 @@ export function parseEnvText(text) {
 }
 
 export function inspectMobileStyles(html, css) {
+  const coarseBlocks = [...css.matchAll(/@media\s*([^{}]+)\{/gi)]
+    .filter(match => /pointer\s*:\s*coarse/i.test(match[1]))
+    .map(match => {
+      const start = match.index + match[0].length;
+      let depth = 1;
+      let end = start;
+      while (end < css.length && depth > 0) {
+        if (css[end] === '{') depth += 1;
+        else if (css[end] === '}') depth -= 1;
+        end += 1;
+      }
+      return css.slice(start, end - 1);
+    });
   return {
     viewportFit: /name="viewport"[^>]*viewport-fit=cover/i.test(html),
     coarsePointerLayout: /\(\s*pointer\s*:\s*coarse\s*\)/i.test(css),
     transactionGrid: /\.transaction-list li\{display:grid;grid-template-columns:minmax\(0,1fr\) auto/i.test(css),
-    fourColumnCategories: /repeat\(4,minmax\(0,1fr\)\)/i.test(css),
+    fiveColumnCategories: coarseBlocks.some(block => /\.category-grid\s*\{[^}]*repeat\(5\s*,\s*minmax\(0\s*,\s*1fr\)\)/i.test(block)),
     dynamicViewport: /100dvh/i.test(css),
     safeArea: /safe-area-inset-(?:top|bottom)/i.test(css),
   };
@@ -54,7 +67,7 @@ export async function runProductionSmoke({ siteUrl, supabaseUrl, publishableKey,
   const mobile = inspectMobileStyles(html, css);
   record('iPhone coarse-pointer layout', mobile.coarsePointerLayout);
   record('transaction row layout', mobile.transactionGrid);
-  record('four-column category layout', mobile.fourColumnCategories);
+  record('screenshot-matched five-column category layout', mobile.fiveColumnCategories);
   record('dynamic viewport and safe areas', mobile.dynamicViewport && mobile.safeArea);
 
   if (!supabaseUrl || !publishableKey) record('Supabase Auth health', false, 'public client configuration missing');
