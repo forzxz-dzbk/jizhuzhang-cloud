@@ -5,7 +5,7 @@ import { RevenueCalendar } from './RevenueCalendar';
 import { RecurringExpenses } from './RecurringExpenses';
 import { LedgerOverview } from './LedgerOverview';
 import { CloudBackup } from './CloudBackup';
-import { escapeLikePattern } from './transaction-search.mjs';
+import { applyTransactionFilters, escapeLikePattern, type TransactionSearchFilters } from './transaction-search.mjs';
 import { AccountBalances } from './AccountBalances';
 import { BusinessOrderStatistics } from './BusinessOrderStatistics';
 import { SavingsGoals } from './SavingsGoals';
@@ -24,7 +24,31 @@ type Transaction = {
 type Account = { id: string; name: string; opening_balance: number | string };
 type Category = { id: string; name: string; flow: 'income' | 'expense' };
 type BusinessOrder = { id: string; title: string | null; order_date: string };
+type TransactionFilters = Required<TransactionSearchFilters>;
+const EMPTY_TRANSACTION_FILTERS: TransactionFilters = { type: '', categoryId: '', accountId: '', dateFrom: '', dateTo: '', amountMin: '', amountMax: '' };
 const TRANSACTION_PAGE_SIZE = 100;
+
+function TransactionFilterControls({ filters, categories, accounts, onChange, onClear }: {
+  filters: TransactionFilters;
+  categories: Category[];
+  accounts: Account[];
+  onChange: (key: keyof TransactionFilters, value: string) => void;
+  onClear: () => void;
+}) {
+  return <details className="transaction-filter-panel">
+    <summary>高级筛选（日期、类型、分类、账户、金额）</summary>
+    <div className="transaction-filter-grid">
+      <label>类型<select aria-label="按类型筛选" value={filters.type} onChange={event=>onChange('type',event.target.value)}><option value="">全部类型</option><option value="expense">支出</option><option value="income">收入</option><option value="transfer">内部转账</option><option value="refund">业务退款</option></select></label>
+      <label>分类<select aria-label="按分类筛选" value={filters.categoryId} onChange={event=>onChange('categoryId',event.target.value)}><option value="">全部分类</option>{categories.map(item=><option key={item.id} value={item.id}>{item.name}（{item.flow==='income'?'收入':'支出'}）</option>)}</select></label>
+      <label>账户<select aria-label="按账户筛选" value={filters.accountId} onChange={event=>onChange('accountId',event.target.value)}><option value="">全部账户</option>{accounts.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+      <label>开始日期<input aria-label="筛选开始日期" type="date" value={filters.dateFrom} onChange={event=>onChange('dateFrom',event.target.value)}/></label>
+      <label>结束日期<input aria-label="筛选结束日期" type="date" value={filters.dateTo} onChange={event=>onChange('dateTo',event.target.value)}/></label>
+      <label>最低金额（CNY）<input aria-label="最低金额" type="number" min="0" step="0.01" inputMode="decimal" value={filters.amountMin} onChange={event=>onChange('amountMin',event.target.value)}/></label>
+      <label>最高金额（CNY）<input aria-label="最高金额" type="number" min="0" step="0.01" inputMode="decimal" value={filters.amountMax} onChange={event=>onChange('amountMax',event.target.value)}/></label>
+    </div>
+    <button type="button" className="secondary filter-clear" onClick={onClear} disabled={!Object.values(filters).some(Boolean)}>清除筛选条件</button>
+  </details>;
+}
 
 export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut: () => Promise<void> }) {
   const [ledgers, setLedgers] = useState<Ledger[]>([]);
@@ -33,6 +57,7 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [transactionSearch, setTransactionSearch] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  const [transactionFilters, setTransactionFilters] = useState<TransactionFilters>(EMPTY_TRANSACTION_FILTERS);
   const [transactionPage, setTransactionPage] = useState(0);
   const [hasMoreTransactions, setHasMoreTransactions] = useState(false);
   const [transactionsLoading, setTransactionsLoading] = useState(false);
@@ -104,12 +129,12 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
     const timer = window.setTimeout(() => { setSearchQuery(transactionSearch.trim()); setTransactionPage(0); }, 250);
     return () => window.clearTimeout(timer);
   }, [transactionSearch]);
-  const loadTransactions=useCallback(async(page=transactionPage,filter=searchQuery)=>{
+  const loadTransactions=useCallback(async(page=transactionPage,filter=searchQuery,filters=transactionFilters)=>{
     const ledgerId=selected;
     if(selectedLedgerRef.current!==ledgerId)return;
     const requestVersion=++transactionRequest.current;
     const isCurrent=()=>requestVersion===transactionRequest.current&&selectedLedgerRef.current===ledgerId;
-    const scope=`${ledgerId}\u0000${page}\u0000${filter}`;
+    const scope=`${ledgerId}\u0000${page}\u0000${filter}\u0000${JSON.stringify(filters)}`;
     if(transactionScope.current!==scope){transactionScope.current=scope;setTransactions([]);setHasMoreTransactions(false);setError('');}
     const client=supabase;
     if(!client||!ledgerId){setTransactions([]);setHasMoreTransactions(false);setTransactionsLoading(false);return;}
@@ -118,6 +143,7 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
       let request=client.from('transactions').select('id,type,amount,occurred_on,occurred_at,created_at,note,account_id,transfer_account_id,category_id,business_order_id,refund_order_id,cost_order_id,recurring_instance_id')
         .eq('ledger_id',ledgerId).order('occurred_on',{ascending:false});
       if(filter) request=request.ilike('note',`%${escapeLikePattern(filter)}%`);
+      request=applyTransactionFilters(request,filters);
       const start=page*TRANSACTION_PAGE_SIZE;
       const {data,error:queryError}=await request.range(start,start+TRANSACTION_PAGE_SIZE);
       if(!isCurrent())return;
@@ -131,7 +157,7 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
     } finally {
       if(isCurrent())setTransactionsLoading(false);
     }
-  },[selected,transactionPage,searchQuery]);
+  },[selected,transactionPage,searchQuery,transactionFilters]);
   useEffect(()=>{void loadTransactions();},[loadTransactions]);
   const loadOptions = useCallback(async () => {
     const ledgerId=selected;
@@ -197,9 +223,19 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
       setTransactions([]);setHasMoreTransactions(false);setTransactionsLoading(true);
       setAccounts([]);setCategories([]);setOrders([]);setSelectedCategoryId('');
       setOptionsError('');setOptionsLoading(true);setError('');setNotice('');
-      setTransactionPage(0);setTransactionSearch('');setSearchQuery('');
+      setTransactionPage(0);setTransactionSearch('');setSearchQuery('');setTransactionFilters(EMPTY_TRANSACTION_FILTERS);
     }
     setSelected(ledgerId);
+  }
+
+  function updateTransactionFilter(key: keyof TransactionFilters, value: string) {
+    setTransactionFilters(current=>({...current,[key]:value}));
+    setTransactionPage(0);
+  }
+
+  function clearTransactionFilters() {
+    setTransactionFilters(EMPTY_TRANSACTION_FILTERS);
+    setTransactionPage(0);
   }
 
   async function createLedger(kind: Ledger['kind']) {
@@ -363,6 +399,7 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
 
   const active = ledgers.find(row => row.id === selected);
   const displayName = (row: Ledger) => row.kind === 'personal' ? '支出' : '收入';
+  const hasTransactionFilters = !!searchQuery || Object.values(transactionFilters).some(Boolean);
   const transactionDetails = (row: Transaction) => {
     const account = (id: string) => accounts.find(item => item.id === id)?.name ?? '已归档账户';
     const category = row.category_id ? categories.find(item => item.id === row.category_id)?.name ?? '已归档分类' : '';
@@ -389,8 +426,9 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
         <LedgerMonthCard ledgerId={active.id} kind={active.kind}/>
         <section className="recent-ledger panel" aria-label="近期流水"><div className="section-heading"><h2>近期流水</h2><button className="secondary compact-button" onClick={() => void loadTransactions(0, '')}>刷新</button></div>
           <label className="quick-search">搜索备注<input type="search" aria-label="搜索备注" maxLength={120} value={transactionSearch} onChange={event=>setTransactionSearch(event.target.value)} placeholder="搜索流水"/></label>
+          <TransactionFilterControls filters={transactionFilters} categories={categories} accounts={accounts} onChange={updateTransactionFilter} onClear={clearTransactionFilters}/>
           {transactionsLoading && <p role="status">正在加载云端流水…</p>}
-          {transactions.length === 0 && !transactionsLoading && !error && <p className="empty">{searchQuery ? '没有找到匹配备注的流水。' : '本月暂时没有流水，点击右下角 + 开始记账。'}</p>}
+          {transactions.length === 0 && !transactionsLoading && !error && <p className="empty">{hasTransactionFilters ? '没有找到匹配条件的流水。' : '本月暂时没有流水，点击右下角 + 开始记账。'}</p>}
           {transactions.length > 0 && renderTransactionRows(transactions.slice(0, 8))}
           {transactions.length > 8 && <button className="secondary" onClick={() => setActiveTab('stats')}>查看全部流水</button>}
         </section>
@@ -409,8 +447,9 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
         {active.kind === 'personal' && <SavingsGoals ledgerId={active.id} accounts={accounts}/>}
         <section className="panel all-transactions"><h2>全部流水</h2>
           <div className="transaction-tools"><label>按备注搜索<input type="search" aria-label="全部流水搜索" maxLength={120} value={transactionSearch} onChange={event=>setTransactionSearch(event.target.value)} placeholder="输入关键词查找云端流水"/></label><div className="transaction-pagination"><button className="secondary" disabled={busy||loading||transactionPage===0} onClick={()=>setTransactionPage(page=>Math.max(0,page-1))}>上一页</button><span>第 {transactionPage+1} 页</span><button className="secondary" disabled={busy||loading||!hasMoreTransactions} onClick={()=>setTransactionPage(page=>page+1)}>下一页</button></div></div>
+          <TransactionFilterControls filters={transactionFilters} categories={categories} accounts={accounts} onChange={updateTransactionFilter} onClear={clearTransactionFilters}/>
           {transactions.length>0&&renderTransactionRows(transactions)}
-          {transactions.length===0&&!transactionsLoading&&!error&&<p className="empty">该账本暂无真实流水。</p>}
+          {transactions.length===0&&!transactionsLoading&&!error&&<p className="empty">{hasTransactionFilters?'没有找到匹配条件的流水。':'该账本暂无真实流水。'}</p>}
         </section>
       </>}
       {active && <>
