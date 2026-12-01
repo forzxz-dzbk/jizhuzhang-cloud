@@ -51,3 +51,14 @@ test('quick-entry sheet does not auto-open the keyboard and exposes account iden
   assert.match(css, /\.category-grid\{grid-template-columns:repeat\(5,minmax\(0,1fr\)\)/);
   assert.match(css, /\.category-grid\{grid-template-columns:repeat\(5,minmax\(0,1fr\)\);gap:6px 2px/);
 });
+
+test('quick-entry can always be dismissed from close, browser back, or Escape', async () => {
+  const home = await readFile(new URL('../src/LedgerHome.tsx', import.meta.url), 'utf8');
+  assert.match(home, /jizhuzhangQuickEntry/);
+  assert.match(home, /addEventListener\('popstate', closeOnBack\)/);
+  assert.match(home, /event\.key === 'Escape'/);
+  assert.match(home, /onClick=\{closeQuickEntry\}/);
+  assert.match(home, /if\(event\.target===event\.currentTarget\)closeQuickEntry\(\)/);
+  assert.match(home, /aria-label="选择支出"/);
+  assert.match(home, /aria-label="选择收入"/);
+});

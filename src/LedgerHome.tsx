@@ -53,6 +53,10 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
   const [entryOpen,setEntryOpen]=useState(false);
   const [selectedCategoryId,setSelectedCategoryId]=useState('');
   const [editingTransaction,setEditingTransaction]=useState<Transaction|null>(null);
+  const closeQuickEntry = useCallback(() => {
+    if (window.history.state?.jizhuzhangQuickEntry === true) window.history.back();
+    setEntryOpen(false);
+  }, []);
 
   const loadLedgers = useCallback(async () => {
     if (!supabase) return;
@@ -68,6 +72,22 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
   }, []);
 
   useEffect(() => { void loadLedgers(); }, [loadLedgers]);
+  useEffect(() => {
+    if (!entryOpen) return;
+    const marker = 'jizhuzhangQuickEntry';
+    if (window.history.state?.[marker] !== true) window.history.pushState({ ...(window.history.state ?? {}), [marker]: true }, '', window.location.href);
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const closeOnBack = () => setEntryOpen(false);
+    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') closeQuickEntry(); };
+    window.addEventListener('popstate', closeOnBack);
+    window.addEventListener('keydown', closeOnEscape);
+    return () => {
+      window.removeEventListener('popstate', closeOnBack);
+      window.removeEventListener('keydown', closeOnEscape);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [entryOpen, closeQuickEntry]);
   useEffect(() => {
     const openStats = () => setActiveTab('stats');
     window.addEventListener('jizhuzhang:open-stats', openStats);
@@ -357,9 +377,9 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
         <button className="floating-add" aria-label="新增支出或收入" onClick={() => { setEntryType('expense'); setEntryOpen(true); }}>+</button>
         <nav className="bottom-tabs" aria-label="主导航"><button className={activeTab==='ledger'?'active':''} onClick={()=>setActiveTab('ledger')}><span>▤</span>账本</button><button className={activeTab==='assets'?'active':''} onClick={()=>setActiveTab('assets')}><span>▱</span>资产</button><button className={activeTab==='stats'?'active':''} onClick={()=>setActiveTab('stats')}><span>▥</span>统计</button></nav>
       </>}
-      {active && entryOpen && <div className="quick-entry-backdrop" role="presentation" onMouseDown={event=>{if(event.target===event.currentTarget)setEntryOpen(false);}}><section className="quick-entry-sheet" role="dialog" aria-modal="true" aria-labelledby="quick-entry-title">
+      {active && entryOpen && <div className="quick-entry-backdrop" role="presentation" onMouseDown={event=>{if(event.target===event.currentTarget)closeQuickEntry();}}><section className="quick-entry-sheet" role="dialog" aria-modal="true" aria-labelledby="quick-entry-title">
         <form className="quick-entry-form" onSubmit={createTransaction}>
-          <div className="quick-entry-top"><button type="button" className="close-entry" aria-label="关闭" onClick={()=>setEntryOpen(false)}>×</button><div className="entry-switch"><button type="button" aria-pressed={entryType==='expense'} className={entryType==='expense'?'expense-selected':''} onClick={()=>setEntryType('expense')}>支出</button><button type="button" aria-pressed={entryType==='income'} className={entryType==='income'?'income-selected':''} onClick={()=>setEntryType('income')}>收入</button></div><span className="quick-plus">＋</span></div>
+          <div className="quick-entry-top"><button type="button" className="close-entry" aria-label="关闭" onClick={closeQuickEntry}>×</button><div className="entry-switch"><button type="button" aria-label="选择支出" aria-pressed={entryType==='expense'} className={entryType==='expense'?'expense-selected':''} onClick={()=>setEntryType('expense')}>支出</button><button type="button" aria-label="选择收入" aria-pressed={entryType==='income'} className={entryType==='income'?'income-selected':''} onClick={()=>setEntryType('income')}>收入</button></div><span className="quick-plus">＋</span></div>
           <h2 id="quick-entry-title">选择{entryType==='income'?'收入':'支出'}分类</h2>
           <div className="category-grid">{visibleQuickEntryCategories(categories, entryType).map(item=>{const icon=DEFAULT_CATEGORIES[entryType as Category['flow']].find(value=>value.name===item.name)?.icon??'◻️';return <button type="button" key={item.id} className={selectedCategoryId===item.id?'category-tile selected-category':''} onClick={()=>setSelectedCategoryId(item.id)}><span className="category-icon">{icon}</span><span>{item.name}</span></button>})}</div>
           {selectedCategoryId&&<input type="hidden" name="category" value={selectedCategoryId}/>}
