@@ -378,8 +378,9 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
         <nav className="bottom-tabs" aria-label="主导航"><button className={activeTab==='ledger'?'active':''} onClick={()=>setActiveTab('ledger')}><span>▤</span>账本</button><button className={activeTab==='assets'?'active':''} onClick={()=>setActiveTab('assets')}><span>▱</span>资产</button><button className={activeTab==='stats'?'active':''} onClick={()=>setActiveTab('stats')}><span>▥</span>统计</button></nav>
       </>}
       {active && entryOpen && <div className="quick-entry-backdrop" role="presentation" onMouseDown={event=>{if(event.target===event.currentTarget)closeQuickEntry();}}><section className="quick-entry-sheet" role="dialog" aria-modal="true" aria-labelledby="quick-entry-title">
-        <form className="quick-entry-form" onSubmit={createTransaction}>
+        <form className="quick-entry-form quick-entry-content-form" onSubmit={createTransaction}>
           <div className="quick-entry-top"><button type="button" className="close-entry" aria-label="关闭" onClick={closeQuickEntry}>×</button><div className="entry-switch"><button type="button" aria-label="选择支出" aria-pressed={entryType==='expense'} className={entryType==='expense'?'expense-selected':''} onClick={()=>setEntryType('expense')}>支出</button><button type="button" aria-label="选择收入" aria-pressed={entryType==='income'} className={entryType==='income'?'income-selected':''} onClick={()=>setEntryType('income')}>收入</button></div><span className="quick-plus">＋</span></div>
+          <div className="quick-entry-content">
           <h2 id="quick-entry-title">选择{entryType==='income'?'收入':'支出'}分类</h2>
           <div className="category-grid">{visibleQuickEntryCategories(categories, entryType).map(item=>{const icon=DEFAULT_CATEGORIES[entryType as Category['flow']].find(value=>value.name===item.name)?.icon??'◻️';return <button type="button" key={item.id} className={selectedCategoryId===item.id?'category-tile selected-category':''} onClick={()=>setSelectedCategoryId(item.id)}><span className="category-icon">{icon}</span><span>{item.name}</span></button>})}</div>
           {selectedCategoryId&&<input type="hidden" name="category" value={selectedCategoryId}/>}
@@ -392,6 +393,7 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
           {accounts.length===0&&<p className="error">还没有账户，请先在“资产”中添加账户。</p>}
           {(entryType==='income'||entryType==='expense')&&visibleQuickEntryCategories(categories, entryType).length===0&&<p className="error">暂无此类分类，请刷新页面后重试。</p>}
           <button className="save-quick-entry" disabled={busy||accounts.length===0||((entryType==='income'||entryType==='expense')&&(!selectedCategoryId||!categories.some(item=>item.id===selectedCategoryId&&item.flow===entryType)))||(entryType==='refund'&&orders.length===0)}>{busy?'正在保存…':'保存'}</button>
+          </div>
         </form>
       </section></div>}
       {active && editingTransaction && <div className="quick-entry-backdrop edit-transaction-backdrop" role="presentation" onMouseDown={event=>{if(event.target===event.currentTarget&&!busy)setEditingTransaction(null);}}><section className="quick-entry-sheet edit-transaction-sheet" role="dialog" aria-modal="true" aria-labelledby="edit-transaction-title">

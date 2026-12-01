@@ -63,3 +63,13 @@ test('quick-entry can always be dismissed from close, browser back, or Escape', 
   assert.match(home, /aria-label="选择支出"/);
   assert.match(home, /aria-label="选择收入"/);
 });
+
+test('iPhone quick-entry keeps close and flow controls outside the scrollable categories', async () => {
+  const home = await readFile(new URL('../src/LedgerHome.tsx', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../src/style.css', import.meta.url), 'utf8');
+  assert.match(home, /quick-entry-content-form[\s\S]*quick-entry-top[\s\S]*quick-entry-content/);
+  assert.match(css, /\.quick-entry-content-form\{display:flex;flex:1;flex-direction:column;min-height:0;overflow:hidden\}/);
+  assert.match(css, /\.quick-entry-content\{flex:1;min-height:0;overflow-x:hidden;overflow-y:auto/);
+  assert.match(css, /\.quick-entry-backdrop\{overflow:hidden;touch-action:none\}/);
+  assert.match(css, /\.quick-entry-content>\.category-grid\{width:100%;max-width:100%;grid-template-columns:repeat\(5,minmax\(0,1fr\)\)\}/);
+});
