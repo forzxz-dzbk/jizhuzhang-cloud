@@ -54,6 +54,9 @@ test('quick-entry sheet does not auto-open the keyboard and exposes account iden
   assert.match(home, /function openQuickEntry\(\)\s*\{\s*\/\/ Blur a previously edited field before mounting the sheet[\s\S]*focused\.blur\(\);[\s\S]*setEntryOpen\(true\)/);
   assert.match(home, /focused\.matches\('input,textarea,select,\[contenteditable="true"\]'\)\) focused\.blur\(\)/);
   assert.match(css, /\.quick-entry-content-form input,\.quick-entry-content-form select\{font-size:16px\}/);
+  assert.match(home, /className="quick-entry-content quick-category-content"/);
+  assert.match(home, /className="amount-entry-card"/);
+  assert.match(home, /className="entry-keypad"/);
 });
 
 test('quick-entry can always be dismissed from close, browser back, or Escape', async () => {

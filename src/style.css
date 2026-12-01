@@ -105,6 +105,26 @@
 .monthly-budget-actions button{min-height:36px;padding:6px 10px;font-size:12px}
 @media(max-width:520px){.budget-month-label input,.budget-form input,.budget-form select{font-size:16px}.budget-form{grid-template-columns:1fr}.budget-form button{width:100%}.monthly-budget-heading{align-items:flex-start;flex-direction:column;gap:4px}.monthly-budget-actions{justify-content:flex-end;flex-wrap:wrap}.monthly-budget-actions small{margin-right:auto}}
 
+/* Compact ledger-style amount composer inspired by the supplied reference. */
+.quick-category-content{flex:1 1 auto;min-height:0;padding:4px 0 8px}
+.quick-entry-composer{flex:0 1 56%;min-height:0;max-height:56%;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:6px 2px calc(8px + env(safe-area-inset-bottom));background:#f5f5f7}
+.entry-account-strip{display:flex;align-items:center;gap:8px;margin:0 0 8px;padding:0 12px;min-height:42px;border-radius:999px;background:#fff;color:#667078}
+.entry-account-strip>span{font-size:15px}.entry-account-strip label{flex:1;min-width:0;margin:0}.entry-account-strip select{border:0;padding:8px 2px;background:transparent;color:#263238;font-size:14px}
+.amount-entry-card{padding:10px 14px 8px;border-radius:22px;background:#fff;box-shadow:0 4px 14px #18212608}
+.amount-display{display:flex;align-items:baseline;gap:6px;min-height:58px;color:#df6961;font-variant-numeric:tabular-nums}
+.amount-display.income-display{color:#287f70}.amount-display>span{font-size:25px;font-weight:600}.amount-display>strong{max-width:100%;overflow:hidden;text-overflow:ellipsis;font-size:clamp(34px,10vw,48px);font-weight:650;letter-spacing:-.035em;line-height:1.1}
+.amount-entry-meta{display:flex;align-items:center;gap:12px;min-width:0;padding-top:8px;border-top:1px solid #edf0f1}
+.entry-time-chip{display:inline-flex;flex:0 0 auto;align-items:center;gap:6px;min-height:36px;padding:6px 10px;border-radius:999px;background:#f2f3f5;color:#56616a;font-size:14px;font-variant-numeric:tabular-nums}
+.entry-note-field{flex:1;min-width:0;margin:0!important}.entry-note-field input{min-width:0;width:100%;padding:8px 2px;border:0;background:transparent;color:#34424a;font-size:16px!important}.entry-note-field input::placeholder{color:#a5abb1}.entry-note-field input:focus{outline:none}
+.quick-entry-auxiliary{display:grid;gap:4px}.quick-entry-auxiliary>label{margin:5px 0}.quick-entry-auxiliary .optional-details{margin:5px 0;padding:9px 12px}
+.entry-keypad{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin-top:8px}
+.entry-keypad button{min-width:0;min-height:46px;padding:8px 5px;border-radius:14px;background:#fff;color:#333b44;font-size:22px;font-weight:500;touch-action:manipulation}
+.entry-keypad button.keypad-utility{background:#edf0f2;color:#5c6872;font-size:16px}.entry-keypad .keypad-spacer{min-height:46px}
+.entry-keypad button.keypad-submit{background:#df6961;color:#fff;font-size:18px;font-weight:700}.entry-keypad button:disabled{opacity:.48}
+.quick-entry-composer .save-quick-entry{display:none}
+@media(max-width:520px){.quick-entry-composer{flex-basis:56%;max-height:56%;padding-bottom:calc(8px + env(safe-area-inset-bottom))}.amount-entry-card{padding:9px 12px 7px}.amount-display{min-height:52px}.entry-keypad{gap:6px;margin-top:7px}.entry-keypad button{min-height:43px;border-radius:13px;font-size:20px}.entry-keypad button.keypad-utility{font-size:15px}.entry-keypad .keypad-spacer{min-height:43px}.entry-account-strip{min-height:38px}}
+@media(max-height:700px){.quick-entry-composer{flex-basis:53%;max-height:53%}.entry-keypad{gap:5px}.entry-keypad button{min-height:38px;padding:5px}.entry-keypad .keypad-spacer{min-height:38px}}
+
 /* iPhone quick-entry: keep the close/type controls fixed above the only
    scrolling region, and prevent Safari's <16px input auto-zoom. */
 .quick-entry-sheet:not(.edit-transaction-sheet){display:flex;flex-direction:column;height:min(92dvh,calc(100dvh - env(safe-area-inset-top)));max-height:calc(100dvh - env(safe-area-inset-top));min-height:0;overflow:hidden}

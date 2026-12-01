@@ -16,6 +16,7 @@ import { formatShanghaiTimestamp, shanghaiToday } from './shanghai-time.mjs';
 import { DEFAULT_CATEGORIES, missingDefaultCategories, visibleQuickEntryCategories } from './ledger-default-categories.mjs';
 import { LedgerMonthCard } from './LedgerMonthCard';
 import { TransactionCalendar } from './TransactionCalendar';
+import { formatQuickAmountDisplay, pressQuickAmountKey } from './quick-entry-amount.mjs';
 
 type Ledger = { id: string; kind: 'personal' | 'business'; name: string };
 type Transaction = {
@@ -294,6 +295,10 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
     setEntryType('expense');setEntryAmount('');setEntryNote('');setCopyPreviousMessage('');setEntryOpen(true);
   }
 
+  function handleAmountKey(key: string) {
+    setEntryAmount(current => pressQuickAmountKey(current, key));
+  }
+
   async function createLedger(kind: Ledger['kind']) {
     if (!supabase) return;
     setBusy(true); setError(''); setNotice('');
@@ -516,23 +521,37 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
       {active && entryOpen && <div className="quick-entry-backdrop" role="presentation" onMouseDown={event=>{if(event.target===event.currentTarget)closeQuickEntry();}} onClick={event=>{if(event.target===event.currentTarget)closeQuickEntry();}}><section className="quick-entry-sheet" role="dialog" aria-modal="true" aria-labelledby="quick-entry-title">
         <form className="quick-entry-form quick-entry-content-form" onSubmit={createTransaction}>
           <div className="quick-entry-top"><button type="button" className="close-entry" aria-label="关闭" onClick={closeQuickEntry}>×</button><div className="entry-switch"><button type="button" aria-label="选择支出" aria-pressed={entryType==='expense'} className={entryType==='expense'?'expense-selected':''} onClick={()=>setEntryType('expense')}>支出</button><button type="button" aria-label="选择收入" aria-pressed={entryType==='income'} className={entryType==='income'?'income-selected':''} onClick={()=>setEntryType('income')}>收入</button></div><span className="quick-plus">＋</span></div>
-          <div className="quick-entry-content">
+          <div className="quick-entry-content quick-category-content">
           <h2 id="quick-entry-title">选择{entryType==='income'?'收入':'支出'}分类</h2>
           <button type="button" className="copy-previous-button secondary" onClick={()=>void copyPreviousTransaction()} disabled={!supabase||!selected||optionsLoading||copyingPrevious}>{copyingPrevious?'读取上一笔…':'复制上一笔'}</button>
           {copyPreviousMessage&&<p className="copy-previous-message" role="status">{copyPreviousMessage}</p>}
           <div className="category-grid">{visibleQuickEntryCategories(categories, entryType).map(item=>{const icon=DEFAULT_CATEGORIES[entryType as Category['flow']].find(value=>value.name===item.name)?.icon??'◻️';return <button type="button" key={item.id} className={selectedCategoryId===item.id?'category-tile selected-category':''} onClick={()=>setSelectedCategoryId(item.id)}><span className="category-icon">{icon}</span><span>{item.name}</span></button>})}</div>
           {selectedCategoryId&&<input type="hidden" name="category" value={selectedCategoryId}/>}
-          <div className="quick-amount-row"><label className="amount-label">金额（CNY）<input name="amount" type="number" min="0.01" step="0.01" required inputMode="decimal" placeholder="0.00" value={entryAmount} onChange={event=>setEntryAmount(event.target.value)}/></label><label>账户<select name="account" required disabled={accounts.length===0} value={entryAccountId} onChange={event=>setEntryAccountId(event.target.value)}>{accounts.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label></div>
-          <p className="entry-time">记账时间自动使用北京时间：{formatShanghaiTimestamp(new Date().toISOString())}</p>
-          <label>备注（选填）<input name="note" maxLength={500} placeholder="添加备注" value={entryNote} onChange={event=>setEntryNote(event.target.value)}/></label>
-          {active.kind==='business'&&entryType==='income'&&<details className="optional-details"><summary>订单名称和业务类型（选填）</summary><label>订单名称<input name="orderTitle" maxLength={160}/></label><label>业务类型<input name="businessType" maxLength={80}/></label></details>}
-          {active.kind==='business'&&entryType==='expense'&&<label>关联订单（选填）<select name="costOrder"><option value="">不关联订单</option>{orders.map(order=><option key={order.id} value={order.id}>{order.order_date} · {order.title||'未填写订单名称'}</option>)}</select></label>}
-          <details className="optional-details"><summary>更多记账方式（转账 / 退款）</summary><label>类型<select value={entryType} onChange={event=>setEntryType(event.target.value as typeof entryType)}><option value="expense">支出</option><option value="income">收入</option><option value="transfer">内部转账</option>{active.kind==='business'&&<option value="refund">业务退款</option>}</select></label>{entryType==='transfer'&&<label>转入账户<select name="transferAccount" required>{accounts.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}{entryType==='refund'&&<label>关联原订单<select name="refundOrder" required>{orders.map(order=><option key={order.id} value={order.id}>{order.order_date} · {order.title||'未填写订单名称'}</option>)}</select></label>}</details>
+          {!optionsLoading&&!optionsError&&(entryType==='income'||entryType==='expense')&&visibleQuickEntryCategories(categories, entryType).length===0&&<p className="error">暂无此类分类，请刷新页面后重试。</p>}
           {optionsLoading&&<p role="status">正在读取当前账本账户与分类…</p>}
           {optionsError&&<p className="error" role="alert">{optionsError}</p>}
           {!optionsLoading&&!optionsError&&accounts.length===0&&<p className="error">还没有账户，请先在“资产”中添加账户。</p>}
-          {!optionsLoading&&!optionsError&&(entryType==='income'||entryType==='expense')&&visibleQuickEntryCategories(categories, entryType).length===0&&<p className="error">暂无此类分类，请刷新页面后重试。</p>}
-          <button className="save-quick-entry" disabled={busy||optionsLoading||!!optionsError||accounts.length===0||((entryType==='income'||entryType==='expense')&&(!selectedCategoryId||!categories.some(item=>item.id===selectedCategoryId&&item.flow===entryType)))||(entryType==='refund'&&orders.length===0)}>{busy?'正在保存…':'保存'}</button>
+          </div>
+          <div className="quick-entry-composer">
+          <div className="entry-account-strip"><span aria-hidden="true">▣</span><label><span className="sr-only">账户</span><select name="account" required disabled={accounts.length===0} value={entryAccountId} onChange={event=>setEntryAccountId(event.target.value)}>{accounts.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label></div>
+          <section className="amount-entry-card" aria-label="金额、时间和备注">
+            <input type="hidden" name="amount" value={entryAmount}/>
+            <output className={`amount-display ${entryType==='income'?'income-display':'expense-display'}`} aria-live="polite"><span>¥</span><strong>{formatQuickAmountDisplay(entryAmount)}</strong></output>
+            <div className="amount-entry-meta">
+              <time className="entry-time-chip" dateTime={new Date().toISOString()} aria-label={`北京时间 ${formatShanghaiTimestamp(new Date().toISOString())}`} title={`北京时间 ${formatShanghaiTimestamp(new Date().toISOString())}`}><span aria-hidden="true">◷</span>{formatShanghaiTimestamp(new Date().toISOString()).slice(11)}</time>
+              <label className="entry-note-field"><span className="sr-only">备注（选填）</span><input name="note" maxLength={500} placeholder="点击填写备注" value={entryNote} onChange={event=>setEntryNote(event.target.value)}/></label>
+            </div>
+          </section>
+          <div className="quick-entry-auxiliary">
+          {active.kind==='business'&&entryType==='income'&&<details className="optional-details"><summary>订单名称和业务类型（选填）</summary><label>订单名称<input name="orderTitle" maxLength={160}/></label><label>业务类型<input name="businessType" maxLength={80}/></label></details>}
+          {active.kind==='business'&&entryType==='expense'&&<label>关联订单（选填）<select name="costOrder"><option value="">不关联订单</option>{orders.map(order=><option key={order.id} value={order.id}>{order.order_date} · {order.title||'未填写订单名称'}</option>)}</select></label>}
+          <details className="optional-details"><summary>更多记账方式（转账 / 退款）</summary><label>类型<select value={entryType} onChange={event=>setEntryType(event.target.value as typeof entryType)}><option value="expense">支出</option><option value="income">收入</option><option value="transfer">内部转账</option>{active.kind==='business'&&<option value="refund">业务退款</option>}</select></label>{entryType==='transfer'&&<label>转入账户<select name="transferAccount" required>{accounts.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}{entryType==='refund'&&<label>关联原订单<select name="refundOrder" required>{orders.map(order=><option key={order.id} value={order.id}>{order.order_date} · {order.title||'未填写订单名称'}</option>)}</select></label>}</details>
+          </div>
+          <div className="entry-keypad" aria-label="金额数字键盘">
+            {['1','2','3','backspace','4','5','6','clear','7','8','9','00','.','0','', 'submit'].map((key,index)=>key==='submit'
+              ? <button key="submit" type="submit" className="keypad-submit" disabled={busy||optionsLoading||!!optionsError||accounts.length===0||!Number(entryAmount)||Number(entryAmount)<=0||((entryType==='income'||entryType==='expense')&&(!selectedCategoryId||!categories.some(item=>item.id===selectedCategoryId&&item.flow===entryType)))||(entryType==='refund'&&orders.length===0)}>{busy?'保存中…':'完成'}</button>
+              : key==='' ? <span key={`spacer-${index}`} aria-hidden="true" className="keypad-spacer"/> : <button key={key} type="button" aria-label={key==='backspace'?'删除一位':key==='clear'?'清空金额':key==='00'?'输入双零':key==='.'?'输入小数点':`输入${key}`} className={key==='backspace'||key==='clear'?'keypad-utility':''} onClick={()=>handleAmountKey(key)}>{key==='backspace'?'⌫':key==='clear'?'清空':key}</button>)}
+          </div>
           </div>
         </form>
       </section></div>}

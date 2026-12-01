@@ -1,0 +1,235 @@
+diff --git a/src/LedgerHome.tsx b/src/LedgerHome.tsx
+index f9e92b3..c65b18f 100644
+--- a/src/LedgerHome.tsx
++++ b/src/LedgerHome.tsx
+@@ -16,6 +16,7 @@ import { formatShanghaiTimestamp, shanghaiToday } from './shanghai-time.mjs';
+ import { DEFAULT_CATEGORIES, missingDefaultCategories, visibleQuickEntryCategories } from './ledger-default-categories.mjs';
+ import { LedgerMonthCard } from './LedgerMonthCard';
+ import { TransactionCalendar } from './TransactionCalendar';
++import { formatQuickAmountDisplay, pressQuickAmountKey } from './quick-entry-amount.mjs';
+ 
+ type Ledger = { id: string; kind: 'personal' | 'business'; name: string };
+ type Transaction = {
+@@ -294,6 +295,10 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
+     setEntryType('expense');setEntryAmount('');setEntryNote('');setCopyPreviousMessage('');setEntryOpen(true);
+   }
+ 
++  function handleAmountKey(key: string) {
++    setEntryAmount(current => pressQuickAmountKey(current, key));
++  }
++
+   async function createLedger(kind: Ledger['kind']) {
+     if (!supabase) return;
+     setBusy(true); setError(''); setNotice('');
+@@ -516,23 +521,37 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
+       {active && entryOpen && <div className="quick-entry-backdrop" role="presentation" onMouseDown={event=>{if(event.target===event.currentTarget)closeQuickEntry();}} onClick={event=>{if(event.target===event.currentTarget)closeQuickEntry();}}><section className="quick-entry-sheet" role="dialog" aria-modal="true" aria-labelledby="quick-entry-title">
+         <form className="quick-entry-form quick-entry-content-form" onSubmit={createTransaction}>
+           <div className="quick-entry-top"><button type="button" className="close-entry" aria-label="关闭" onClick={closeQuickEntry}>×</button><div className="entry-switch"><button type="button" aria-label="选择支出" aria-pressed={entryType==='expense'} className={entryType==='expense'?'expense-selected':''} onClick={()=>setEntryType('expense')}>支出</button><button type="button" aria-label="选择收入" aria-pressed={entryType==='income'} className={entryType==='income'?'income-selected':''} onClick={()=>setEntryType('income')}>收入</button></div><span className="quick-plus">＋</span></div>
+-          <div className="quick-entry-content">
++          <div className="quick-entry-content quick-category-content">
+           <h2 id="quick-entry-title">选择{entryType==='income'?'收入':'支出'}分类</h2>
+           <button type="button" className="copy-previous-button secondary" onClick={()=>void copyPreviousTransaction()} disabled={!supabase||!selected||optionsLoading||copyingPrevious}>{copyingPrevious?'读取上一笔…':'复制上一笔'}</button>
+           {copyPreviousMessage&&<p className="copy-previous-message" role="status">{copyPreviousMessage}</p>}
+           <div className="category-grid">{visibleQuickEntryCategories(categories, entryType).map(item=>{const icon=DEFAULT_CATEGORIES[entryType as Category['flow']].find(value=>value.name===item.name)?.icon??'◻️';return <button type="button" key={item.id} className={selectedCategoryId===item.id?'category-tile selected-category':''} onClick={()=>setSelectedCategoryId(item.id)}><span className="category-icon">{icon}</span><span>{item.name}</span></button>})}</div>
+           {selectedCategoryId&&<input type="hidden" name="category" value={selectedCategoryId}/>}
+-          <div className="quick-amount-row"><label className="amount-label">金额（CNY）<input name="amount" type="number" min="0.01" step="0.01" required inputMode="decimal" placeholder="0.00" value={entryAmount} onChange={event=>setEntryAmount(event.target.value)}/></label><label>账户<select name="account" required disabled={accounts.length===0} value={entryAccountId} onChange={event=>setEntryAccountId(event.target.value)}>{accounts.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label></div>
+-          <p className="entry-time">记账时间自动使用北京时间：{formatShanghaiTimestamp(new Date().toISOString())}</p>
+-          <label>备注（选填）<input name="note" maxLength={500} placeholder="添加备注" value={entryNote} onChange={event=>setEntryNote(event.target.value)}/></label>
+-          {active.kind==='business'&&entryType==='income'&&<details className="optional-details"><summary>订单名称和业务类型（选填）</summary><label>订单名称<input name="orderTitle" maxLength={160}/></label><label>业务类型<input name="businessType" maxLength={80}/></label></details>}
+-          {active.kind==='business'&&entryType==='expense'&&<label>关联订单（选填）<select name="costOrder"><option value="">不关联订单</option>{orders.map(order=><option key={order.id} value={order.id}>{order.order_date} · {order.title||'未填写订单名称'}</option>)}</select></label>}
+-          <details className="optional-details"><summary>更多记账方式（转账 / 退款）</summary><label>类型<select value={entryType} onChange={event=>setEntryType(event.target.value as typeof entryType)}><option value="expense">支出</option><option value="income">收入</option><option value="transfer">内部转账</option>{active.kind==='business'&&<option value="refund">业务退款</option>}</select></label>{entryType==='transfer'&&<label>转入账户<select name="transferAccount" required>{accounts.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}{entryType==='refund'&&<label>关联原订单<select name="refundOrder" required>{orders.map(order=><option key={order.id} value={order.id}>{order.order_date} · {order.title||'未填写订单名称'}</option>)}</select></label>}</details>
++          {!optionsLoading&&!optionsError&&(entryType==='income'||entryType==='expense')&&visibleQuickEntryCategories(categories, entryType).length===0&&<p className="error">暂无此类分类，请刷新页面后重试。</p>}
+           {optionsLoading&&<p role="status">正在读取当前账本账户与分类…</p>}
+           {optionsError&&<p className="error" role="alert">{optionsError}</p>}
+           {!optionsLoading&&!optionsError&&accounts.length===0&&<p className="error">还没有账户，请先在“资产”中添加账户。</p>}
+-          {!optionsLoading&&!optionsError&&(entryType==='income'||entryType==='expense')&&visibleQuickEntryCategories(categories, entryType).length===0&&<p className="error">暂无此类分类，请刷新页面后重试。</p>}
+-          <button className="save-quick-entry" disabled={busy||optionsLoading||!!optionsError||accounts.length===0||((entryType==='income'||entryType==='expense')&&(!selectedCategoryId||!categories.some(item=>item.id===selectedCategoryId&&item.flow===entryType)))||(entryType==='refund'&&orders.length===0)}>{busy?'正在保存…':'保存'}</button>
++          </div>
++          <div className="quick-entry-composer">
++          <div className="entry-account-strip"><span aria-hidden="true">▣</span><label><span className="sr-only">账户</span><select name="account" required disabled={accounts.length===0} value={entryAccountId} onChange={event=>setEntryAccountId(event.target.value)}>{accounts.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label></div>
++          <section className="amount-entry-card" aria-label="金额、时间和备注">
++            <input type="hidden" name="amount" value={entryAmount}/>
++            <output className={`amount-display ${entryType==='income'?'income-display':'expense-display'}`} aria-live="polite"><span>¥</span><strong>{formatQuickAmountDisplay(entryAmount)}</strong></output>
++            <div className="amount-entry-meta">
++              <time className="entry-time-chip" dateTime={new Date().toISOString()} aria-label={`北京时间 ${formatShanghaiTimestamp(new Date().toISOString())}`} title={`北京时间 ${formatShanghaiTimestamp(new Date().toISOString())}`}><span aria-hidden="true">◷</span>{formatShanghaiTimestamp(new Date().toISOString()).slice(11)}</time>
++              <label className="entry-note-field"><span className="sr-only">备注（选填）</span><input name="note" maxLength={500} placeholder="点击填写备注" value={entryNote} onChange={event=>setEntryNote(event.target.value)}/></label>
++            </div>
++          </section>
++          <div className="quick-entry-auxiliary">
++          {active.kind==='business'&&entryType==='income'&&<details className="optional-details"><summary>订单名称和业务类型（选填）</summary><label>订单名称<input name="orderTitle" maxLength={160}/></label><label>业务类型<input name="businessType" maxLength={80}/></label></details>}
++          {active.kind==='business'&&entryType==='expense'&&<label>关联订单（选填）<select name="costOrder"><option value="">不关联订单</option>{orders.map(order=><option key={order.id} value={order.id}>{order.order_date} · {order.title||'未填写订单名称'}</option>)}</select></label>}
++          <details className="optional-details"><summary>更多记账方式（转账 / 退款）</summary><label>类型<select value={entryType} onChange={event=>setEntryType(event.target.value as typeof entryType)}><option value="expense">支出</option><option value="income">收入</option><option value="transfer">内部转账</option>{active.kind==='business'&&<option value="refund">业务退款</option>}</select></label>{entryType==='transfer'&&<label>转入账户<select name="transferAccount" required>{accounts.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}{entryType==='refund'&&<label>关联原订单<select name="refundOrder" required>{orders.map(order=><option key={order.id} value={order.id}>{order.order_date} · {order.title||'未填写订单名称'}</option>)}</select></label>}</details>
++          </div>
++          <div className="entry-keypad" aria-label="金额数字键盘">
++            {['1','2','3','backspace','4','5','6','clear','7','8','9','00','.','0','', 'submit'].map((key,index)=>key==='submit'
++              ? <button key="submit" type="submit" className="keypad-submit" disabled={busy||optionsLoading||!!optionsError||accounts.length===0||!Number(entryAmount)||Number(entryAmount)<=0||((entryType==='income'||entryType==='expense')&&(!selectedCategoryId||!categories.some(item=>item.id===selectedCategoryId&&item.flow===entryType)))||(entryType==='refund'&&orders.length===0)}>{busy?'保存中…':'完成'}</button>
++              : key==='' ? <span key={`spacer-${index}`} aria-hidden="true" className="keypad-spacer"/> : <button key={key} type="button" aria-label={key==='backspace'?'删除一位':key==='clear'?'清空金额':key==='00'?'输入双零':key==='.'?'输入小数点':`输入${key}`} className={key==='backspace'||key==='clear'?'keypad-utility':''} onClick={()=>handleAmountKey(key)}>{key==='backspace'?'⌫':key==='clear'?'清空':key}</button>)}
++          </div>
+           </div>
+         </form>
+       </section></div>}
+diff --git a/src/quick-entry-amount.d.mts b/src/quick-entry-amount.d.mts
+new file mode 100644
+index 0000000..bbefb2c
+--- /dev/null
++++ b/src/quick-entry-amount.d.mts
+@@ -0,0 +1,2 @@
++export function pressQuickAmountKey(value: string, key: string): string;
++export function formatQuickAmountDisplay(value: string): string;
+diff --git a/src/quick-entry-amount.mjs b/src/quick-entry-amount.mjs
+new file mode 100644
+index 0000000..cdb63bd
+--- /dev/null
++++ b/src/quick-entry-amount.mjs
+@@ -0,0 +1,31 @@
++const MAX_INTEGER_DIGITS = 10;
++
++export function pressQuickAmountKey(value, key) {
++  const current = String(value ?? '');
++  if (key === 'clear') return '';
++  if (key === 'backspace') return current.slice(0, -1);
++  if (key === '.') {
++    if (current.includes('.')) return current;
++    return current ? `${current}.` : '0.';
++  }
++  if (!/^\d{1,2}$/.test(key)) return current;
++  const [whole = '', fraction] = current.split('.');
++  if (fraction !== undefined) {
++    if (fraction.length >= 2 || key.length > 1 && fraction.length + key.length > 2) return current;
++    return `${whole}.${fraction}${key}`;
++  }
++  const digits = whole === '0' ? key.replace(/^0+/, '') || '0' : `${whole}${key}`;
++  if (digits.length > MAX_INTEGER_DIGITS) return current;
++  return digits;
++}
++
++export function formatQuickAmountDisplay(value) {
++  const amount = String(value ?? '');
++  if (!amount) return '0.00';
++  const [whole = '0', fraction] = amount.split('.');
++  const normalizedWhole = (whole || '0').replace(/^0+(?=\d)/, '');
++  const grouped = (normalizedWhole || '0').replace(/\B(?=(\d{3})+(?!\d))/g, ',');
++  if (fraction === undefined) return `${grouped}.00`;
++  if (fraction === '') return `${grouped}.`;
++  return `${grouped}.${fraction.padEnd(2, '0')}`;
++}
+diff --git a/src/style.css b/src/style.css
+index 4539562..0d330f7 100644
+--- a/src/style.css
++++ b/src/style.css
+@@ -105,6 +105,26 @@
+ .monthly-budget-actions button{min-height:36px;padding:6px 10px;font-size:12px}
+ @media(max-width:520px){.budget-month-label input,.budget-form input,.budget-form select{font-size:16px}.budget-form{grid-template-columns:1fr}.budget-form button{width:100%}.monthly-budget-heading{align-items:flex-start;flex-direction:column;gap:4px}.monthly-budget-actions{justify-content:flex-end;flex-wrap:wrap}.monthly-budget-actions small{margin-right:auto}}
+ 
++/* Compact ledger-style amount composer inspired by the supplied reference. */
++.quick-category-content{flex:1 1 auto;min-height:0;padding:4px 0 8px}
++.quick-entry-composer{flex:0 1 56%;min-height:0;max-height:56%;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:6px 2px calc(8px + env(safe-area-inset-bottom));background:#f5f5f7}
++.entry-account-strip{display:flex;align-items:center;gap:8px;margin:0 0 8px;padding:0 12px;min-height:42px;border-radius:999px;background:#fff;color:#667078}
++.entry-account-strip>span{font-size:15px}.entry-account-strip label{flex:1;min-width:0;margin:0}.entry-account-strip select{border:0;padding:8px 2px;background:transparent;color:#263238;font-size:14px}
++.amount-entry-card{padding:10px 14px 8px;border-radius:22px;background:#fff;box-shadow:0 4px 14px #18212608}
++.amount-display{display:flex;align-items:baseline;gap:6px;min-height:58px;color:#df6961;font-variant-numeric:tabular-nums}
++.amount-display.income-display{color:#287f70}.amount-display>span{font-size:25px;font-weight:600}.amount-display>strong{max-width:100%;overflow:hidden;text-overflow:ellipsis;font-size:clamp(34px,10vw,48px);font-weight:650;letter-spacing:-.035em;line-height:1.1}
++.amount-entry-meta{display:flex;align-items:center;gap:12px;min-width:0;padding-top:8px;border-top:1px solid #edf0f1}
++.entry-time-chip{display:inline-flex;flex:0 0 auto;align-items:center;gap:6px;min-height:36px;padding:6px 10px;border-radius:999px;background:#f2f3f5;color:#56616a;font-size:14px;font-variant-numeric:tabular-nums}
++.entry-note-field{flex:1;min-width:0;margin:0!important}.entry-note-field input{min-width:0;width:100%;padding:8px 2px;border:0;background:transparent;color:#34424a;font-size:16px!important}.entry-note-field input::placeholder{color:#a5abb1}.entry-note-field input:focus{outline:none}
++.quick-entry-auxiliary{display:grid;gap:4px}.quick-entry-auxiliary>label{margin:5px 0}.quick-entry-auxiliary .optional-details{margin:5px 0;padding:9px 12px}
++.entry-keypad{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin-top:8px}
++.entry-keypad button{min-width:0;min-height:46px;padding:8px 5px;border-radius:14px;background:#fff;color:#333b44;font-size:22px;font-weight:500;touch-action:manipulation}
++.entry-keypad button.keypad-utility{background:#edf0f2;color:#5c6872;font-size:16px}.entry-keypad .keypad-spacer{min-height:46px}
++.entry-keypad button.keypad-submit{background:#df6961;color:#fff;font-size:18px;font-weight:700}.entry-keypad button:disabled{opacity:.48}
++.quick-entry-composer .save-quick-entry{display:none}
++@media(max-width:520px){.quick-entry-composer{flex-basis:56%;max-height:56%;padding-bottom:calc(8px + env(safe-area-inset-bottom))}.amount-entry-card{padding:9px 12px 7px}.amount-display{min-height:52px}.entry-keypad{gap:6px;margin-top:7px}.entry-keypad button{min-height:43px;border-radius:13px;font-size:20px}.entry-keypad button.keypad-utility{font-size:15px}.entry-keypad .keypad-spacer{min-height:43px}.entry-account-strip{min-height:38px}}
++@media(max-height:700px){.quick-entry-composer{flex-basis:53%;max-height:53%}.entry-keypad{gap:5px}.entry-keypad button{min-height:38px;padding:5px}.entry-keypad .keypad-spacer{min-height:38px}}
++
+ /* iPhone quick-entry: keep the close/type controls fixed above the only
+    scrolling region, and prevent Safari's <16px input auto-zoom. */
+ .quick-entry-sheet:not(.edit-transaction-sheet){display:flex;flex-direction:column;height:min(92dvh,calc(100dvh - env(safe-area-inset-top)));max-height:calc(100dvh - env(safe-area-inset-top));min-height:0;overflow:hidden}
+diff --git a/tests/ledger-default-categories.test.mjs b/tests/ledger-default-categories.test.mjs
+index f2ca48a..f7c28fd 100644
+--- a/tests/ledger-default-categories.test.mjs
++++ b/tests/ledger-default-categories.test.mjs
+@@ -54,6 +54,9 @@ test('quick-entry sheet does not auto-open the keyboard and exposes account iden
+   assert.match(home, /function openQuickEntry\(\)\s*\{\s*\/\/ Blur a previously edited field before mounting the sheet[\s\S]*focused\.blur\(\);[\s\S]*setEntryOpen\(true\)/);
+   assert.match(home, /focused\.matches\('input,textarea,select,\[contenteditable="true"\]'\)\) focused\.blur\(\)/);
+   assert.match(css, /\.quick-entry-content-form input,\.quick-entry-content-form select\{font-size:16px\}/);
++  assert.match(home, /className="quick-entry-content quick-category-content"/);
++  assert.match(home, /className="amount-entry-card"/);
++  assert.match(home, /className="entry-keypad"/);
+ });
+ 
+ test('quick-entry can always be dismissed from close, browser back, or Escape', async () => {
+diff --git a/tests/quick-entry-amount.test.mjs b/tests/quick-entry-amount.test.mjs
+new file mode 100644
+index 0000000..a4e8e7a
+--- /dev/null
++++ b/tests/quick-entry-amount.test.mjs
+@@ -0,0 +1,41 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { readFile } from 'node:fs/promises';
++import { formatQuickAmountDisplay, pressQuickAmountKey } from '../src/quick-entry-amount.mjs';
++
++test('quick amount keypad accepts decimal cents and blocks extra precision', () => {
++  let amount = '';
++  for (const key of ['1', '2', '.', '3', '4', '5']) amount = pressQuickAmountKey(amount, key);
++  assert.equal(amount, '12.34');
++  assert.equal(pressQuickAmountKey(amount, '.'), '12.34');
++  assert.equal(pressQuickAmountKey(amount, '00'), '12.34');
++});
++
++test('quick amount keypad supports empty decimal, zeroes, backspace, and clear', () => {
++  assert.equal(pressQuickAmountKey('', '.'), '0.');
++  assert.equal(pressQuickAmountKey('', '00'), '00');
++  assert.equal(pressQuickAmountKey('0', '7'), '7');
++  assert.equal(pressQuickAmountKey('7.5', 'backspace'), '7.');
++  assert.equal(pressQuickAmountKey('7.5', 'clear'), '');
++});
++
++test('amount display groups thousands and presents cents cleanly', () => {
++  assert.equal(formatQuickAmountDisplay(''), '0.00');
++  assert.equal(formatQuickAmountDisplay('00123.5'), '123.50');
++  assert.equal(formatQuickAmountDisplay('1000000'), '1,000,000.00');
++  assert.equal(formatQuickAmountDisplay('12.'), '12.');
++});
++
++test('quick entry keeps account-scoped saving while grouping amount, Beijing time and note', async () => {
++  const home = await readFile(new URL('../src/LedgerHome.tsx', import.meta.url), 'utf8');
++  const css = await readFile(new URL('../src/style.css', import.meta.url), 'utf8');
++  assert.match(home, /<input type="hidden" name="amount" value=\{entryAmount\}\/>/);
++  assert.match(home, /className="amount-entry-card" aria-label="金额、时间和备注"/);
++  assert.match(home, /className="entry-time-chip"[\s\S]*formatShanghaiTimestamp/);
++  assert.match(home, /name="note" maxLength=\{500\} placeholder="点击填写备注"/);
++  assert.match(home, /className="entry-keypad" aria-label="金额数字键盘"/);
++  assert.match(home, /form\.get\('amount'\)/);
++  assert.match(css, /\.quick-entry-composer\{[^}]*overflow-y:auto/);
++  assert.match(css, /\.entry-keypad\{display:grid;grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/);
++  assert.match(css, /\.entry-note-field input\{[^}]*font-size:16px!important/);
++});
+diff --git a/tests/quick-entry-layout.test.mjs b/tests/quick-entry-layout.test.mjs
+new file mode 100644
+index 0000000..2ad8414
+--- /dev/null
++++ b/tests/quick-entry-layout.test.mjs
+@@ -0,0 +1,22 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { readFile } from 'node:fs/promises';
++
++test('quick-entry uses compact amount, time, note and keypad layout', async () => {
++  const projectRoot = process.env.QUICK_ENTRY_PROJECT_ROOT;
++  const homePath = projectRoot ? `${projectRoot}/src/LedgerHome.tsx` : new URL('../src/LedgerHome.tsx', import.meta.url);
++  const cssPath = projectRoot ? `${projectRoot}/src/style.css` : new URL('../src/style.css', import.meta.url);
++  const home = await readFile(homePath, 'utf8');
++  const css = await readFile(cssPath, 'utf8');
++  const checks = [
++    [/className="amount-entry-card" aria-label="金额、时间和备注"/.test(home), 'amount panel is present'],
++    [/className="entry-time-chip"[\s\S]*北京时间/.test(home), 'Beijing time chip is present'],
++    [/placeholder="点击填写备注"/.test(home), 'note field is present'],
++    [/className="entry-keypad" aria-label="金额数字键盘"/.test(home), 'custom keypad is present'],
++    [/className="quick-entry-content quick-category-content"/.test(home), 'category pane is present'],
++    [/\.quick-entry-composer\{[^}]*max-height:56%;overflow-x:hidden;overflow-y:auto/.test(css), 'composer is viewport bounded'],
++    [/\.entry-keypad\{display:grid;grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/.test(css), 'keypad has four columns'],
++    [/type="hidden" name="amount"/.test(home), 'amount is submitted without keyboard focus'],
++  ];
++  for (const [passed, message] of checks) assert.ok(passed, message);
++});

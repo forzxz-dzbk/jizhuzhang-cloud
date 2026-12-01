@@ -1,0 +1,49 @@
+记祝账快速记账金额/时间/备注布局变更验证
+
+TARGET
+Project: F:\AI\《记祝账》云端记账项目开发\06-云端候选-monthly-budgets
+Branch: feat/monthly-budgets-20261201
+Baseline commit: 5155b4e1b5c02210751c7418fabacb118d4d579c
+Changed symbols/state: LedgerHome quick-entry amount display and form; pressQuickAmountKey / formatQuickAmountDisplay; compact Beijing-time and note composer.
+
+BASELINE
+Command: node --test LAYOUT_CHECK.test.mjs
+Input root: BASELINE_COPY (HEAD source) via QUICK_ENTRY_PROJECT_ROOT
+Literal stdout summary: ℹ tests 1; ℹ pass 0; ℹ fail 1
+Literal stderr: (empty)
+Exit status: 1
+Observed: existing entry layout does not expose the grouped amount/time/note card and keypad expected by the reference.
+
+MODIFIED
+Command: node --test LAYOUT_CHECK.test.mjs
+Input root: F:\AI\《记祝账》云端记账项目开发\06-云端候选-monthly-budgets via QUICK_ENTRY_PROJECT_ROOT
+Literal stdout summary: ℹ tests 1; ℹ pass 1; ℹ fail 0
+Literal stderr: (empty)
+Exit status: 0
+Observed: amount displayed in a clean card; account selector remains a compact strip; Beijing time appears as a small chip beside optional note input; custom keypad handles amount without focusing a native numeric input; composer remains viewport-bounded and scrollable.
+
+ROLLBACK
+Command: powershell -File ROLLBACK.ps1 -TargetRoot ROLLBACK_COPY (executed with PowerShell call operator)
+Matching check: node --test LAYOUT_CHECK.test.mjs
+Literal stdout summary: ℹ tests 1; ℹ pass 0; ℹ fail 1
+Literal stderr: (empty)
+Exit status: 1
+BASELINE_FILE/LedgerHome.tsx SHA-256: 322B0B8E3871C12A4405204E8C796C2AA865861832E38237523ECE1B6EE47C2B
+Restored LedgerHome.tsx SHA-256: 322B0B8E3871C12A4405204E8C796C2AA865861832E38237523ECE1B6EE47C2B
+Restored hash equals baseline: true
+
+DIFF RECONSTRUCTION
+Command: git apply --directory=verification/iphone-entry-accessibility/amount-entry-layout/PATCH_RECONSTRUCT4 DIFF_FILE.patch
+Exit status: 0
+Observed: patch reconstruction matches all seven changed files; byte-for-byte for pre-existing files and normalized text for added files (Windows Git autocrlf translates line endings).
+
+PROJECT CHECKS
+Command: pnpm test
+stdout summary: tests 78; pass 78; fail 0
+stderr: (empty); exit: 0
+Command: pnpm build
+stdout summary: tsc -b and vite build succeeded; 97 modules; dist JS 224.51 kB / CSS 27.18 kB
+stderr: (empty); exit: 0
+Command: pnpm test:db
+stdout summary: PASS migrations 0001-0010/RLS and transaction integrity gates
+stderr: (empty); exit: 0
