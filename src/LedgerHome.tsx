@@ -11,7 +11,7 @@ import { BusinessOrderStatistics } from './BusinessOrderStatistics';
 import { SavingsGoals } from './SavingsGoals';
 import { createRequestId } from './uuid.mjs';
 import { formatShanghaiTimestamp, shanghaiToday } from './shanghai-time.mjs';
-import { DEFAULT_CATEGORIES, missingDefaultCategories } from './ledger-default-categories.mjs';
+import { DEFAULT_CATEGORIES, missingDefaultCategories, visibleQuickEntryCategories } from './ledger-default-categories.mjs';
 import { LedgerMonthCard } from './LedgerMonthCard';
 import { TransactionCalendar } from './TransactionCalendar';
 
@@ -127,7 +127,7 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
   }, [selected, entryType]);
   useEffect(() => { void loadOptions(); }, [loadOptions]);
   useEffect(() => {
-    const choices = categories.filter(item => item.flow === entryType);
+    const choices = visibleQuickEntryCategories(categories, entryType);
     if (!choices.some(item => item.id === selectedCategoryId)) setSelectedCategoryId(choices[0]?.id ?? '');
   }, [categories, entryType, selectedCategoryId]);
   useEffect(()=>{
@@ -316,7 +316,7 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
     return { label, details: details.join(' · ') };
   };
   return <main className="dashboard app-shell">
-    <header className="app-header"><div><div className="brand">记祝账</div><small>{active ? displayName(active) : '云端账本'}</small></div><button className="profile-button secondary" aria-label="退出登录" onClick={onSignOut}>退出</button></header>
+    <header className="app-header"><div className="app-header-identity"><div><div className="brand">记祝账</div><small>{active ? displayName(active) : '云端账本'}</small></div><small className="app-header-account" title={session.user.email ?? session.user.id} aria-label={`当前登录账号：${session.user.email ?? session.user.id}`}>{session.user.email ?? session.user.id}</small></div><button className="profile-button secondary" aria-label="退出登录" onClick={onSignOut}>退出</button></header>
     <section className="ledger-actions" aria-label="创建账本">
       {!ledgers.some(row => row.kind === 'personal') && <button disabled={busy} onClick={() => void createLedger('personal')}>创建支出账本</button>}
       {!ledgers.some(row => row.kind === 'business') && <button disabled={busy} onClick={() => void createLedger('business')}>创建收入账本</button>}
@@ -361,16 +361,16 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
         <form className="quick-entry-form" onSubmit={createTransaction}>
           <div className="quick-entry-top"><button type="button" className="close-entry" aria-label="关闭" onClick={()=>setEntryOpen(false)}>×</button><div className="entry-switch"><button type="button" aria-pressed={entryType==='expense'} className={entryType==='expense'?'expense-selected':''} onClick={()=>setEntryType('expense')}>支出</button><button type="button" aria-pressed={entryType==='income'} className={entryType==='income'?'income-selected':''} onClick={()=>setEntryType('income')}>收入</button></div><span className="quick-plus">＋</span></div>
           <h2 id="quick-entry-title">选择{entryType==='income'?'收入':'支出'}分类</h2>
-          <div className="category-grid">{categories.filter(item=>item.flow===entryType).map(item=>{const icon=DEFAULT_CATEGORIES[entryType as Category['flow']].find(value=>value.name===item.name)?.icon??'◻️';return <button type="button" key={item.id} className={selectedCategoryId===item.id?'category-tile selected-category':''} onClick={()=>setSelectedCategoryId(item.id)}><span className="category-icon">{icon}</span><span>{item.name}</span></button>})}</div>
+          <div className="category-grid">{visibleQuickEntryCategories(categories, entryType).map(item=>{const icon=DEFAULT_CATEGORIES[entryType as Category['flow']].find(value=>value.name===item.name)?.icon??'◻️';return <button type="button" key={item.id} className={selectedCategoryId===item.id?'category-tile selected-category':''} onClick={()=>setSelectedCategoryId(item.id)}><span className="category-icon">{icon}</span><span>{item.name}</span></button>})}</div>
           {selectedCategoryId&&<input type="hidden" name="category" value={selectedCategoryId}/>}
-          <div className="quick-amount-row"><label className="amount-label">金额（CNY）<input name="amount" type="number" min="0.01" step="0.01" required inputMode="decimal" placeholder="0.00" autoFocus/></label><label>账户<select name="account" required disabled={accounts.length===0}>{accounts.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label></div>
+          <div className="quick-amount-row"><label className="amount-label">金额（CNY）<input name="amount" type="number" min="0.01" step="0.01" required inputMode="decimal" placeholder="0.00"/></label><label>账户<select name="account" required disabled={accounts.length===0}>{accounts.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label></div>
           <p className="entry-time">记账时间自动使用北京时间：{formatShanghaiTimestamp(new Date().toISOString())}</p>
           <label>备注（选填）<input name="note" maxLength={500} placeholder="添加备注"/></label>
           {active.kind==='business'&&entryType==='income'&&<details className="optional-details"><summary>订单名称和业务类型（选填）</summary><label>订单名称<input name="orderTitle" maxLength={160}/></label><label>业务类型<input name="businessType" maxLength={80}/></label></details>}
           {active.kind==='business'&&entryType==='expense'&&<label>关联订单（选填）<select name="costOrder"><option value="">不关联订单</option>{orders.map(order=><option key={order.id} value={order.id}>{order.order_date} · {order.title||'未填写订单名称'}</option>)}</select></label>}
           <details className="optional-details"><summary>更多记账方式（转账 / 退款）</summary><label>类型<select value={entryType} onChange={event=>setEntryType(event.target.value as typeof entryType)}><option value="expense">支出</option><option value="income">收入</option><option value="transfer">内部转账</option>{active.kind==='business'&&<option value="refund">业务退款</option>}</select></label>{entryType==='transfer'&&<label>转入账户<select name="transferAccount" required>{accounts.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}{entryType==='refund'&&<label>关联原订单<select name="refundOrder" required>{orders.map(order=><option key={order.id} value={order.id}>{order.order_date} · {order.title||'未填写订单名称'}</option>)}</select></label>}</details>
           {accounts.length===0&&<p className="error">还没有账户，请先在“资产”中添加账户。</p>}
-          {(entryType==='income'||entryType==='expense')&&categories.filter(item=>item.flow===entryType).length===0&&<p className="error">暂无此类分类，请刷新页面后重试。</p>}
+          {(entryType==='income'||entryType==='expense')&&visibleQuickEntryCategories(categories, entryType).length===0&&<p className="error">暂无此类分类，请刷新页面后重试。</p>}
           <button className="save-quick-entry" disabled={busy||accounts.length===0||((entryType==='income'||entryType==='expense')&&(!selectedCategoryId||!categories.some(item=>item.id===selectedCategoryId&&item.flow===entryType)))||(entryType==='refund'&&orders.length===0)}>{busy?'正在保存…':'保存'}</button>
         </form>
       </section></div>}
