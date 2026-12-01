@@ -139,3 +139,34 @@
   .quick-entry-content-form>.quick-entry-top{position:sticky;top:0;z-index:30;isolation:isolate;pointer-events:auto;flex:0 0 auto}
   .quick-entry-content-form>.quick-entry-top button,.quick-entry-content-form>.quick-entry-top .entry-switch{position:relative;z-index:31;pointer-events:auto;touch-action:manipulation}
 }
+
+/* Keep the complete keypad in view on iPhone; only the category grid scrolls. */
+@media(max-width:760px), (pointer:coarse){
+  .quick-entry-sheet:not(.edit-transaction-sheet){height:min(94dvh,var(--quick-entry-viewport-height,100dvh));max-height:var(--quick-entry-viewport-height,100dvh);padding:calc(env(safe-area-inset-top) + 8px) max(12px,env(safe-area-inset-right)) 8px max(12px,env(safe-area-inset-left))}
+  .quick-entry-content-form{gap:0}
+  .quick-entry-content-form>.quick-entry-top{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:8px;height:52px;margin:0 0 6px;padding:0}
+  .quick-entry-content-form>.quick-entry-top .close-entry,.quick-entry-content-form>.quick-entry-top .quick-plus{display:grid;place-items:center;width:44px;height:44px;min-width:44px;padding:0;border-radius:50%;font-size:30px;line-height:1}
+  .quick-entry-content-form>.quick-entry-top .entry-switch{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));justify-self:center;width:min(100%,260px);min-width:0;gap:4px;padding:4px;border-radius:16px}
+  .quick-entry-content-form>.quick-entry-top .entry-switch button{width:100%;min-width:0;min-height:40px;padding:7px 10px;border-radius:12px;font-size:16px;font-weight:650;white-space:nowrap}
+  .quick-entry-content-form>.quick-entry-content{flex:1 1 0;min-height:0;padding:2px 0 8px}
+  .quick-entry-content-form>.quick-entry-content h2{margin:0 0 6px;font-size:18px}
+  .quick-entry-content-form>.quick-entry-content .copy-previous-button{min-height:36px;margin:0 0 6px;padding:6px 12px;font-size:14px}
+  .quick-entry-content-form>.quick-entry-content .category-grid{gap:4px 3px;margin:0}
+  .quick-entry-content-form>.quick-entry-composer{display:flex;flex:0 0 auto;flex-direction:column;gap:5px;max-height:none;overflow:visible;padding:2px 0 calc(env(safe-area-inset-bottom) + 4px);background:#f5f5f7}
+  .quick-entry-content-form .entry-account-strip{flex:0 0 auto;min-height:36px;margin:0;padding:0 10px}
+  .quick-entry-content-form .amount-entry-card{flex:0 0 auto;padding:6px 12px;border-radius:18px}
+  .quick-entry-content-form .amount-display{min-height:44px}
+  .quick-entry-content-form .amount-display>span{font-size:20px}
+  .quick-entry-content-form .amount-display>strong{font-size:clamp(30px,8vw,38px)}
+  .quick-entry-content-form .amount-entry-meta{gap:8px;padding-top:5px}
+  .quick-entry-content-form .entry-time-chip{min-height:30px;padding:4px 8px;font-size:13px}
+  .quick-entry-content-form .entry-note-field input{padding:5px 2px;font-size:15px!important}
+  .quick-entry-content-form .quick-entry-auxiliary{flex:0 0 auto;gap:3px}
+  .quick-entry-content-form .quick-entry-auxiliary .optional-details{margin:0;padding:7px 10px;font-size:14px}
+  .quick-entry-content-form .quick-entry-auxiliary>label{margin:0;font-size:14px}
+  .quick-entry-content-form .entry-keypad{flex:0 0 auto;grid-template-rows:repeat(4,minmax(0,1fr));height:clamp(164px,27dvh,208px);gap:5px;margin:0;padding-top:2px}
+  .quick-entry-content-form .entry-keypad button,.quick-entry-content-form .entry-keypad .keypad-spacer{min-height:0;height:100%;padding:4px;border-radius:13px}
+  .quick-entry-content-form .entry-keypad button{font-size:clamp(17px,5vw,21px)}
+  .quick-entry-content-form .entry-keypad button.keypad-utility{font-size:14px}
+  .quick-entry-content-form .entry-keypad button.keypad-submit{font-size:17px}
+}

@@ -16,6 +16,9 @@ test('quick-entry uses compact amount, time, note and keypad layout', async () =
     [/className="quick-entry-content quick-category-content"/.test(home), 'category pane is present'],
     [/\.quick-entry-composer\{[^}]*max-height:56%;overflow-x:hidden;overflow-y:auto/.test(css), 'composer is viewport bounded'],
     [/\.entry-keypad\{display:grid;grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/.test(css), 'keypad has four columns'],
+    [/\.quick-entry-content-form>\.quick-entry-top \.entry-switch\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/.test(css), 'expense and income tabs share equal width'],
+    [/\.quick-entry-content-form>\.quick-entry-composer\{display:flex;flex:0 0 auto;flex-direction:column;gap:5px;max-height:none;overflow:visible/.test(css), 'composer no longer clips its controls'],
+    [/\.quick-entry-content-form \.entry-keypad\{flex:0 0 auto;grid-template-rows:repeat\(4,minmax\(0,1fr\)\);height:clamp\(/.test(css), 'all keypad rows fit a bounded touch area'],
     [/type="hidden" name="amount"/.test(home), 'amount is submitted without keyboard focus'],
   ];
   for (const [passed, message] of checks) assert.ok(passed, message);

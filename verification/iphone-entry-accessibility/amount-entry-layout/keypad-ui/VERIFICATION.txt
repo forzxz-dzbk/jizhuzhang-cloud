@@ -1,0 +1,42 @@
+iPhone quick-entry keypad and expense/income alignment verification
+
+TARGET
+Project: F:\AI\《记祝账》云端候选-monthly-budgets
+Baseline commit: fbc2f55db2f1fc3df4193bffb7cae340d3f3b54e
+Changed fields: mobile quick-entry CSS for .quick-entry-content-form, .quick-entry-composer, .entry-switch and .entry-keypad; structural layout regression test.
+
+BASELINE
+Command: node --test LAYOUT_CHECK.test.mjs
+Input: BASELINE_FILE, source at baseline commit; QUICK_ENTRY_PROJECT_ROOT points to that directory.
+Literal stdout summary: ℹ tests 1; ℹ pass 0; ℹ fail 1
+stderr: (empty)
+Exit: 1
+Observed: the old flex/56%-height composer can clip keypad rows and expense/income buttons do not have equal grid tracks.
+
+MODIFIED
+Command: node --test LAYOUT_CHECK.test.mjs
+Input: current candidate source; QUICK_ENTRY_PROJECT_ROOT points to project root.
+Literal stdout summary: ℹ tests 1; ℹ pass 1; ℹ fail 0
+stderr: (empty)
+Exit: 0
+Observed: equal-width segmented expense/income controls; fixed-height four-row keypad; composer does not internally clip; only categories retain vertical scrolling.
+
+ROLLBACK
+Command: powershell -File ROLLBACK.ps1 -TargetRoot ROLLBACK_COPY (executed with PowerShell call operator)
+Matching check: node --test LAYOUT_CHECK.test.mjs
+Literal stdout summary: ℹ tests 1; ℹ pass 0; ℹ fail 1
+stderr: (empty)
+Exit: 1
+Baseline style.css SHA-256: 76B98AADE438688068EFC34C19F1D3CF68A26964680F306EFA4D5D1C9CC53A0F
+Restored style.css SHA-256: 76B98AADE438688068EFC34C19F1D3CF68A26964680F306EFA4D5D1C9CC53A0F
+Restored hash equals baseline: true
+
+DIFF RECONSTRUCTION
+Command: git apply --directory=PATCH_RECONSTRUCT DIFF_FILE.patch
+Exit: 0
+Observed: both modified files reconstruct with normalized text equal to the candidate (LF/CRLF normalized for Windows).
+
+PROJECT CHECKS
+pnpm test: 78 pass; 0 fail; exit 0.
+pnpm build: tsc -b and Vite succeeded; 97 modules; CSS 30.37 kB, JS 224.51 kB; exit 0.
+pnpm test:db: PASS migrations 0001-0010/RLS and transaction integrity gates; exit 0.
