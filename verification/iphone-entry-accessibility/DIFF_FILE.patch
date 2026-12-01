@@ -1,0 +1,67 @@
+diff --git a/src/LedgerHome.tsx b/src/LedgerHome.tsx
+index d5d3334..f9e92b3 100644
+--- a/src/LedgerHome.tsx
++++ b/src/LedgerHome.tsx
+@@ -84,7 +84,6 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
+   const [syncState,setSyncState]=useState('连接实时同步…');
+   const [activeTab,setActiveTab]=useState<'ledger'|'assets'|'stats'>('ledger');
+   const [entryOpen,setEntryOpen]=useState(false);
+-  const quickEntryCloseRef=useRef<HTMLButtonElement|null>(null);
+   const [selectedCategoryId,setSelectedCategoryId]=useState('');
+   const [entryAmount,setEntryAmount]=useState('');
+   const [entryNote,setEntryNote]=useState('');
+@@ -117,7 +116,7 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
+     // If Safari kept an old field focused, opening the sheet can summon the
+     // keyboard and pan/zoom the page before the user can reach the controls.
+     const focused = document.activeElement;
+-    if (focused instanceof HTMLElement && focused !== quickEntryCloseRef.current) focused.blur();
++    if (focused instanceof HTMLElement && focused.matches('input,textarea,select,[contenteditable="true"]')) focused.blur();
+     const viewport = window.visualViewport;
+     const syncQuickEntryViewport = () => {
+       const height = viewport?.height ?? window.innerHeight;
+@@ -126,8 +125,8 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
+     syncQuickEntryViewport();
+     viewport?.addEventListener('resize', syncQuickEntryViewport);
+     viewport?.addEventListener('scroll', syncQuickEntryViewport);
+-    // Never focus the amount input on open; keep close/type controls reachable.
+-    quickEntryCloseRef.current?.focus({preventScroll:true});
++    // Do not programmatically focus any control on iOS: even a button focus can
++    // preserve Safari's zoomed visual viewport after an input keyboard closes.
+     const marker = 'jizhuzhangQuickEntry';
+     if (window.history.state?.[marker] !== true) window.history.pushState({ ...(window.history.state ?? {}), [marker]: true }, '', window.location.href);
+     const previousOverflow = document.body.style.overflow;
+@@ -288,6 +287,10 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
+   }
+ 
+   function openQuickEntry() {
++    // Blur a previously edited field before mounting the sheet. Deferring this
++    // to an effect lets iOS Safari render the modal against the keyboard viewport.
++    const focused = document.activeElement;
++    if (focused instanceof HTMLElement && focused.matches('input,textarea,select,[contenteditable="true"]')) focused.blur();
+     setEntryType('expense');setEntryAmount('');setEntryNote('');setCopyPreviousMessage('');setEntryOpen(true);
+   }
+ 
+@@ -512,7 +515,7 @@ export function LedgerHome({ session, onSignOut }: { session: Session; onSignOut
+       </>}
+       {active && entryOpen && <div className="quick-entry-backdrop" role="presentation" onMouseDown={event=>{if(event.target===event.currentTarget)closeQuickEntry();}} onClick={event=>{if(event.target===event.currentTarget)closeQuickEntry();}}><section className="quick-entry-sheet" role="dialog" aria-modal="true" aria-labelledby="quick-entry-title">
+         <form className="quick-entry-form quick-entry-content-form" onSubmit={createTransaction}>
+-          <div className="quick-entry-top"><button ref={quickEntryCloseRef} type="button" className="close-entry" aria-label="关闭" onClick={closeQuickEntry}>×</button><div className="entry-switch"><button type="button" aria-label="选择支出" aria-pressed={entryType==='expense'} className={entryType==='expense'?'expense-selected':''} onClick={()=>setEntryType('expense')}>支出</button><button type="button" aria-label="选择收入" aria-pressed={entryType==='income'} className={entryType==='income'?'income-selected':''} onClick={()=>setEntryType('income')}>收入</button></div><span className="quick-plus">＋</span></div>
++          <div className="quick-entry-top"><button type="button" className="close-entry" aria-label="关闭" onClick={closeQuickEntry}>×</button><div className="entry-switch"><button type="button" aria-label="选择支出" aria-pressed={entryType==='expense'} className={entryType==='expense'?'expense-selected':''} onClick={()=>setEntryType('expense')}>支出</button><button type="button" aria-label="选择收入" aria-pressed={entryType==='income'} className={entryType==='income'?'income-selected':''} onClick={()=>setEntryType('income')}>收入</button></div><span className="quick-plus">＋</span></div>
+           <div className="quick-entry-content">
+           <h2 id="quick-entry-title">选择{entryType==='income'?'收入':'支出'}分类</h2>
+           <button type="button" className="copy-previous-button secondary" onClick={()=>void copyPreviousTransaction()} disabled={!supabase||!selected||optionsLoading||copyingPrevious}>{copyingPrevious?'读取上一笔…':'复制上一笔'}</button>
+diff --git a/tests/ledger-default-categories.test.mjs b/tests/ledger-default-categories.test.mjs
+index fd44d70..f2ca48a 100644
+--- a/tests/ledger-default-categories.test.mjs
++++ b/tests/ledger-default-categories.test.mjs
+@@ -50,7 +50,9 @@ test('quick-entry sheet does not auto-open the keyboard and exposes account iden
+   assert.match(css, /\.quick-entry-sheet\{[^}]*overflow-y:auto/s);
+   assert.match(css, /\.category-grid\{grid-template-columns:repeat\(5,minmax\(0,1fr\)\)/);
+   assert.match(css, /\.category-grid\{grid-template-columns:repeat\(5,minmax\(0,1fr\)\);gap:6px 2px/);
+-  assert.match(home, /quickEntryCloseRef\.current\?\.focus\(\{preventScroll:true\}\)/);
++  assert.doesNotMatch(home, /quickEntryCloseRef\.current\?\.focus/);
++  assert.match(home, /function openQuickEntry\(\)\s*\{\s*\/\/ Blur a previously edited field before mounting the sheet[\s\S]*focused\.blur\(\);[\s\S]*setEntryOpen\(true\)/);
++  assert.match(home, /focused\.matches\('input,textarea,select,\[contenteditable="true"\]'\)\) focused\.blur\(\)/);
+   assert.match(css, /\.quick-entry-content-form input,\.quick-entry-content-form select\{font-size:16px\}/);
+ });
+ 

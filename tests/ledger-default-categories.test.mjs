@@ -50,7 +50,9 @@ test('quick-entry sheet does not auto-open the keyboard and exposes account iden
   assert.match(css, /\.quick-entry-sheet\{[^}]*overflow-y:auto/s);
   assert.match(css, /\.category-grid\{grid-template-columns:repeat\(5,minmax\(0,1fr\)\)/);
   assert.match(css, /\.category-grid\{grid-template-columns:repeat\(5,minmax\(0,1fr\)\);gap:6px 2px/);
-  assert.match(home, /quickEntryCloseRef\.current\?\.focus\(\{preventScroll:true\}\)/);
+  assert.doesNotMatch(home, /quickEntryCloseRef\.current\?\.focus/);
+  assert.match(home, /function openQuickEntry\(\)\s*\{\s*\/\/ Blur a previously edited field before mounting the sheet[\s\S]*focused\.blur\(\);[\s\S]*setEntryOpen\(true\)/);
+  assert.match(home, /focused\.matches\('input,textarea,select,\[contenteditable="true"\]'\)\) focused\.blur\(\)/);
   assert.match(css, /\.quick-entry-content-form input,\.quick-entry-content-form select\{font-size:16px\}/);
 });
 

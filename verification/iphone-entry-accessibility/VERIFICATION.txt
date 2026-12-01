@@ -1,0 +1,70 @@
+记祝账 iPhone 快速记账层交互修复验证
+
+TARGET
+- Project: F:\AI\《记祝账》云端记账项目开发\06-云端候选-monthly-budgets
+- Branch: feat/monthly-budgets-20261201
+- Baseline commit: 3a3844577c400cb60e5bc319a47a2be4ed06b81b
+- Changed symbol/state: LedgerHome.openQuickEntry; quick-entry opening focus/blur behavior
+- Goal: iPhone Safari opening the quick-entry sheet must not retain text-input keyboard zoom/viewport state; close and expense/income controls remain available without forced focus.
+
+BASELINE
+Command: node --test tests\ledger-default-categories.test.mjs
+Input: BASELINE_COPY/ (source files reconstructed from baseline commit)
+stdout (literal summary):
+✔ default expense categories cover the quick-entry reference without manual setup
+✔ existing accounts seed only missing defaults and retain custom categories
+✔ dashboard provides immediate ledger surface, category quick entry, and renamed ledger labels
+✔ quick entry hides retired defaults but retains custom categories
+✔ quick-entry sheet does not auto-open the keyboard and exposes account identity
+✔ quick-entry can always be dismissed from close, browser back, or Escape
+✔ iPhone quick-entry keeps close and flow controls outside the scrollable categories
+ℹ tests 7; ℹ pass 7; ℹ fail 0
+stderr: (empty)
+exit status: 0
+LedgerHome.tsx SHA256: 76ECC184022A5BE43B5B1A5651AB926840660D7C62E90D80BE61BD04FAF4F811
+Observed baseline state: source programmatically focused the close button on sheet open; open handler did not synchronously blur any prior input before setting entryOpen.
+
+MODIFIED
+Command: node --test tests\ledger-default-categories.test.mjs
+Input: modified worktree source and regression tests
+stdout (literal summary):
+✔ default expense categories cover the quick-entry reference without manual setup
+✔ existing accounts seed only missing defaults and retain custom categories
+✔ dashboard provides immediate ledger surface, category quick entry, and renamed ledger labels
+✔ quick entry hides retired defaults but retains custom categories
+✔ quick-entry sheet does not auto-open the keyboard and exposes account identity
+✔ quick-entry can always be dismissed from close, browser back, or Escape
+✔ iPhone quick-entry keeps close and flow controls outside the scrollable categories
+ℹ tests 7; ℹ pass 7; ℹ fail 0
+stderr: (empty)
+exit status: 0
+LedgerHome.tsx SHA256: 322B0B8E3871C12A4405204E8C796C2AA865861832E38237523ECE1B6EE47C2B
+Test SHA256: DBE7654FA09C4A39FCB9A9CE95692E159064B1BDA59CF9712A89B4C0DDAE5F4C
+Observed modified state: openQuickEntry blurs a previously focused input/select/textarea/contenteditable synchronously before mounting the sheet; effect no longer autofocuses the close button or any other control; no modal-open focus transition can retain iOS keyboard visual-viewport zoom.
+
+ROLLBACK
+Command used: powershell -File ROLLBACK.ps1 -TargetRoot ROLLBACK_COPY (equivalent command invoked with call operator and positional target root)
+Matching check: node --test tests\ledger-default-categories.test.mjs, run from ROLLBACK_COPY
+stdout: ℹ tests 7; ℹ pass 7; ℹ fail 0
+stderr: (empty)
+exit status: 0
+Restored LedgerHome.tsx SHA256: 76ECC184022A5BE43B5B1A5651AB926840660D7C62E90D80BE61BD04FAF4F811
+Restored hash equals baseline: true
+
+DIFF RECONSTRUCTION
+Command: git apply --check and git apply using DIFF_FILE.patch into PATCH_RECONSTRUCTED
+stdout: both modified-file hash comparisons equal=True
+stderr: (empty)
+exit status: 0
+
+PROJECT CHECKS
+- pnpm test: 73 passed, 0 failed; exit 0.
+- pnpm build: success, 96 modules; JS 224.51 kB; CSS 24.03 kB; exit 0.
+- pnpm test:db: PASS migrations 0001-0010/RLS; split ledgers; owner-isolated goals and monthly budgets; optional daily target and core Realtime publication; Shanghai occurrence timestamps; transaction edit/delete with refund safeguards, accurate daily totals, and recurring reset; actual-received-date revenue; idempotent business flows; pending bill gates; cycle-safe restore. Exit 0.
+- git diff --check: no output; exit 0.
+- No live iPhone device was available in this run; source regression tests and production build passed, but final tap-check on the user's Safari still needs feedback after deployment.
+
+CORRECTED EXECUTION ERRORS (retained)
+- Initial baseline test-copy invocation exited nonzero because BASELINE_COPY/src/style.css had not been copied; copied CSS and reran identical test successfully (7/7, exit 0).
+- `bash ROLLBACK.sh ...` failed in PowerShell because `bash` is not installed/available as a command; no Bash execution was claimed. The Git runtime's adjacent bash.exe was also absent. Used the supplied Windows ROLLBACK.ps1 companion on a separate copy and verified its hash and test behavior.
+- One rollback invocation used an unavailable `$PSScriptRoot` in an interactive shell, so the script path was not resolved; corrected by invoking the absolute `ROLLBACK.ps1` path and verified restoration successfully.
